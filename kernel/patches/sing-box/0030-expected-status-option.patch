@@ -1,0 +1,73 @@
+expected_status:urltest 组选项 expected_status(可接受状态码),写错时内核起不来并报 parse expected_status;
+组的测速条件带上它。写法与判定见 kernel/overlay/sing-box/common/urltest/wayfinder_expected_status.go。
+
+--- a/option/group.go
++++ b/option/group.go
+@@ -15,4 +15,5 @@ type URLTestOutboundOptions struct {
+ 	Tolerance                 uint16             `json:"tolerance,omitempty"`
+ 	IdleTimeout               badoption.Duration `json:"idle_timeout,omitempty"`
+ 	InterruptExistConnections bool               `json:"interrupt_exist_connections,omitempty"`
++	ExpectedStatus            string             `json:"expected_status,omitempty"`
+ }
+--- a/protocol/group/urltest.go
++++ b/protocol/group/urltest.go
+@@ -42,12 +42,17 @@ type URLTest struct {
+ 	interval                     time.Duration
+ 	tolerance                    uint16
+ 	idleTimeout                  time.Duration
++	expectedStatus               urltest.StatusSet
+ 	group                        *URLTestGroup
+ 	checkAccess                  sync.Mutex
+ 	interruptExternalConnections bool
+ }
+ 
+ func NewURLTest(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.URLTestOutboundOptions) (adapter.Outbound, error) {
++	expectedStatus, err := urltest.ParseStatusSet(options.ExpectedStatus)
++	if err != nil {
++		return nil, E.Cause(err, "parse expected_status")
++	}
+ 	outbound := &URLTest{
+ 		Adapter:                      outbound.NewAdapter(C.TypeURLTest, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.Outbounds),
+ 		ctx:                          ctx,
+@@ -59,6 +64,7 @@ func NewURLTest(ctx context.Context, router adapter.Router, logger log.ContextLo
+ 		interval:                     time.Duration(options.Interval),
+ 		tolerance:                    options.Tolerance,
+ 		idleTimeout:                  time.Duration(options.IdleTimeout),
++		expectedStatus:               expectedStatus,
+ 		interruptExternalConnections: options.InterruptExistConnections,
+ 	}
+ 	if len(outbound.tags) == 0 {
+@@ -76,7 +82,7 @@ func (s *URLTest) Start() error {
+ 		}
+ 		outbounds = append(outbounds, detour)
+ 	}
+-	group, err := NewURLTestGroup(s.ctx, s.outbound, s.logger, outbounds, s.link, s.interval, s.tolerance, s.idleTimeout, s.interruptExternalConnections)
++	group, err := NewURLTestGroup(s.ctx, s.outbound, s.logger, outbounds, s.link, s.interval, s.tolerance, s.idleTimeout, s.interruptExternalConnections, s.expectedStatus)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -203,6 +209,7 @@ type URLTestGroup struct {
+ 	interval                     time.Duration
+ 	tolerance                    uint16
+ 	idleTimeout                  time.Duration
++	expectedStatus               urltest.StatusSet
+ 	history                      *urltest.HistoryStorage
+ 	queue                        *urltest.ProbeQueue
+ 	roundGate                    urltest.RoundGate
+@@ -218,7 +225,7 @@ type URLTestGroup struct {
+ 	lastActive                   common.TypedValue[time.Time]
+ }
+ 
+-func NewURLTestGroup(ctx context.Context, outboundManager adapter.OutboundManager, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, tolerance uint16, idleTimeout time.Duration, interruptExternalConnections bool) (*URLTestGroup, error) {
++func NewURLTestGroup(ctx context.Context, outboundManager adapter.OutboundManager, logger log.Logger, outbounds []adapter.Outbound, link string, interval time.Duration, tolerance uint16, idleTimeout time.Duration, interruptExternalConnections bool, expectedStatus urltest.StatusSet) (*URLTestGroup, error) {
+ 	if interval == 0 {
+ 		interval = C.DefaultURLTestInterval
+ 	}
+@@ -244,6 +251,7 @@ func NewURLTestGroup(ctx context.Context, outboundManager adapter.OutboundManage
+ 		interval:                     interval,
+ 		tolerance:                    tolerance,
+ 		idleTimeout:                  idleTimeout,
++		expectedStatus:               expectedStatus,
+ 		history:                      history,
+ 		queue:                        urltest.WayfinderManagerQueue(ctx, history, outboundManager),
+ 		close:                        make(chan struct{}),

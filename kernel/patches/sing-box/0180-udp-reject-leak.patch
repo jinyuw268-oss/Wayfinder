@@ -1,0 +1,20 @@
+路由阶段失败的 UDP 会话及时释放:旧的 UDP 路由接口 RoutePacketConnection(shadowsocks 等入站经它路由)在路由
+阶段出错(规则拒绝、出站不存在、出站不支持 UDP)时关掉连接、记下日志,之后仍等只有接手连接的一方才会调用的关闭
+回调;没人接手,回调永远不来,处理这个会话的协程连同调用方 UDP NAT 里的会话一直挂到内核退出。
+现在出错时照旧关连接、记日志,然后直接返回(与 TCP 的 RouteConnection 一样,出错不再等待);路由成功的会话照旧
+等到会话结束。
+回归测试见 kernel/overlay/sing-box/route/wayfinder_udp_reject_leak_test.go。
+
+--- a/route/route.go
++++ b/route/route.go
+@@ -190,6 +190,10 @@ func (r *Router) RoutePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 		} else {
+ 			r.logger.ErrorContext(ctx, err)
+ 		}
++		// Routing failed before anything took the connection over, so nothing will ever call
++		// the close handler: waiting for it would hold this goroutine, and the caller's UDP NAT
++		// session with it, until the router shuts down.
++		return nil
+ 	}
+ 	select {
+ 	case <-done:

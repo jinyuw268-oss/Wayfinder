@@ -1,0 +1,119 @@
+放行位(pass_mark)规则:tun 选项新增 PassMark。配置了放行位时,auto_redirect 各条排除链(含 prerouting_udp_icmp)
+最前面见到包标记或连接标记带放行位就 return;给不进 tun 的 UDP / ICMP 打标记时只按位或上放行位,包标记与连接标记的
+其余位原样保留(上游整个换成输出标记);预匹配链在包与连接之间互相带上放行位,预判放行的 nfqueue 判决改为「包原标记 |
+放行位」,后续包不再进 nfqueue。进 tun 的输入标记、内核自发流量的输出标记与重置标记不变,不新增任何路由规则;放行位与
+这三个标记有重叠位时建立 auto_redirect 报错。没配放行位时规则与上游完全相同。
+实现见 kernel/overlay/sing-tun/wayfinder_pass_mark.go 与 wayfinder_pass_mark_linux.go,回归测试见
+wayfinder_pass_mark_linux_test.go。
+
+--- a/nfqueue_linux.go
++++ b/nfqueue_linux.go
+@@ -26,6 +26,7 @@ type nfqueueHandler struct {
+ 	inputMark  uint32
+ 	outputMark uint32
+ 	resetMark  uint32
++	passMark   uint32
+ 	closed     atomic.Bool
+ }
+ 
+@@ -37,6 +38,7 @@ type nfqueueOptions struct {
+ 	InputMark  uint32
+ 	OutputMark uint32
+ 	ResetMark  uint32
++	PassMark   uint32
+ }
+ 
+ func newNFQueueHandler(options nfqueueOptions) (*nfqueueHandler, error) {
+@@ -50,6 +52,7 @@ func newNFQueueHandler(options nfqueueOptions) (*nfqueueHandler, error) {
+ 		inputMark:  options.InputMark,
+ 		outputMark: options.OutputMark,
+ 		resetMark:  options.ResetMark,
++		passMark:   options.PassMark,
+ 	}, nil
+ }
+ 
+@@ -280,7 +283,7 @@ func (h *nfqueueHandler) handlePacket(attr nfqueue.Attribute) int {
+ 	// rules of the chain.
+ 	switch verdict.Action {
+ 	case ActionBypass:
+-		h.setVerdict(packetID, nfqueue.NfRepeat, h.outputMark)
++		h.setVerdict(packetID, nfqueue.NfRepeat, h.wayfinderBypassMark(attr))
+ 	case ActionReject:
+ 		if packet.protocol == uint8(unix.IPPROTO_TCP) {
+ 			h.setVerdict(packetID, nfqueue.NfRepeat, h.resetMark)
+--- a/redirect_linux.go
++++ b/redirect_linux.go
+@@ -73,6 +73,9 @@ func NewAutoRedirect(options AutoRedirectOptions) (AutoRedirect, error) {
+ 	if options.TunOptions.NetNs != "" {
+ 		r.interfaceFinder = &networkNamespaceInterfaceFinder{control.NewDefaultInterfaceFinder(), options.TunOptions}
+ 	}
++	if err := r.wayfinderCheckPassMark(); err != nil {
++		return nil, err
++	}
+ 	return r, nil
+ }
+ 
+@@ -174,6 +177,7 @@ func (r *autoRedirect) Start() error {
+ 				InputMark:  r.tunOptions.AutoRedirectInputMark,
+ 				OutputMark: r.effectiveOutputMark(),
+ 				ResetMark:  r.effectiveResetMark(),
++				PassMark:   r.tunOptions.PassMark,
+ 			})
+ 			if err != nil {
+ 				r.logger.Warn("nfqueue not available, pre-match disabled (missing nfnetlink_queue and nft_queue kernel module?): ", err)
+--- a/redirect_nftables.go
++++ b/redirect_nftables.go
+@@ -193,6 +193,7 @@ func (r *autoRedirect) setupNFTables() error {
+ 		if err != nil {
+ 			return E.Cause(err, "add ip protocol set")
+ 		}
++		r.wayfinderPassMarkExclude(nft, table, chainPreRoutingUDP)
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+ 			Chain: chainPreRoutingUDP,
+@@ -264,7 +265,7 @@ func (r *autoRedirect) setupNFTables() error {
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+ 			Chain: chainPreRoutingUDP,
+-			Exprs: []expr.Any{
++			Exprs: r.wayfinderPassMarkBypassExprs([]expr.Any{
+ 				&expr.Ct{
+ 					Key:      expr.CtKeyMARK,
+ 					Register: 1,
+@@ -293,7 +294,7 @@ func (r *autoRedirect) setupNFTables() error {
+ 					SourceRegister: true,
+ 				},
+ 				&expr.Counter{},
+-			},
++			}),
+ 		})
+ 	}
+ 
+@@ -468,6 +469,7 @@ func (r *autoRedirect) nftablesAddPreMatchRules(nft *nftables.Conn, table *nftab
+ 			&expr.Verdict{Kind: expr.VerdictReturn},
+ 		},
+ 	})
++	r.wayfinderPassMarkPreMatch(nft, table, chain)
+ 	for _, mark := range []uint32{r.effectiveOutputMark(), r.tunOptions.AutoRedirectInputMark} {
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+--- a/redirect_nftables_rules.go
++++ b/redirect_nftables_rules.go
+@@ -132,6 +132,7 @@ func (r *autoRedirect) nftablesCreateLoopbackAddressSets(
+ }
+ 
+ func (r *autoRedirect) nftablesCreateExcludeRules(nft *nftables.Conn, table *nftables.Table, chain *nftables.Chain) error {
++	r.wayfinderPassMarkExclude(nft, table, chain)
+ 	if r.tunOptions.AutoRedirectMarkMode && chain.Hooknum == nftables.ChainHookOutput && chain.Type != nftables.ChainTypeFilter && chain.Name != "output_prematch" {
+ 		if chain.Type == nftables.ChainTypeRoute {
+ 			ipProto := &nftables.Set{
+--- a/tun.go
++++ b/tun.go
+@@ -87,6 +87,7 @@ type Options struct {
+ 	AutoRedirectOutputMark                uint32
+ 	AutoRedirectResetMark                 uint32
+ 	AutoRedirectNFQueue                   uint16
++	PassMark                              uint32
+ 	ExcludeMPTCP                          bool
+ 	Inet4LoopbackAddress                  []netip.Addr
+ 	Inet6LoopbackAddress                  []netip.Addr

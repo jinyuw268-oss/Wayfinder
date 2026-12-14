@@ -1,0 +1,78 @@
+本地规则集重载与匹配的并发保护:运行中按文件变更重新加载是上游原生行为(文件监视),但重载在锁内换上新规则,
+Match 与 mergeableRule、String 却不加锁直接读,和重载并发时是数据竞争;Close 与 Cleanup 也不加锁清空规则,
+关闭时正在跑的重载完成后还会把规则写回、并通知订阅方。
+现在读取规则的地方都在读锁下取当前这一份(每次重载换上一份新的切片,已发布的从不改动,取到后可在锁外匹配);
+Close 与 Cleanup 在写锁下清空;Close 之后才完成的重载丢弃新规则、不通知订阅方、不报错。
+回归测试见 kernel/overlay/sing-box/route/rule/wayfinder_ruleset_race_test.go。
+
+--- a/route/rule/rule_set_local.go
++++ b/route/rule/rule_set_local.go
+@@ -36,6 +36,7 @@ type LocalRuleSet struct {
+ 	watcher    *fswatch.Watcher
+ 	callbacks  list.List[adapter.RuleSetUpdateCallback]
+ 	refs       atomic.Int32
++	closed     bool // guarded by access; reloads that finish after Close are dropped
+ }
+ 
+ func NewLocalRuleSet(ctx context.Context, logger logger.Logger, tag string, options option.RuleSet) (*LocalRuleSet, error) {
+@@ -82,7 +83,16 @@ func (s *LocalRuleSet) Name() string {
+ }
+ 
+ func (s *LocalRuleSet) String() string {
+-	return strings.Join(F.MapToString(s.rules), " ")
++	return strings.Join(F.MapToString(s.currentRules()), " ")
++}
++
++// currentRules returns the rules of the latest reload. A reload swaps in a whole new slice
++// under the write lock and never changes a published one, so the caller can keep matching
++// against what it got while the next reload goes on.
++func (s *LocalRuleSet) currentRules() []adapter.HeadlessRule {
++	s.access.RLock()
++	defer s.access.RUnlock()
++	return s.rules
+ }
+ 
+ func (s *LocalRuleSet) StartContext(ctx context.Context, startContext *adapter.HTTPStartContext) error {
+@@ -143,6 +153,11 @@ func (s *LocalRuleSet) reloadRules(headlessRules []option.HeadlessRule) error {
+ 		return err
+ 	}
+ 	s.access.Lock()
++	if s.closed {
++		// The file changed while the rule set was being closed: keep it empty and quiet.
++		s.access.Unlock()
++		return nil
++	}
+ 	s.rules = rules
+ 	s.metadata = metadata
+ 	callbacks := s.callbacks.Array()
+@@ -177,7 +192,9 @@ func (s *LocalRuleSet) DecRef() {
+ 
+ func (s *LocalRuleSet) Cleanup() {
+ 	if s.refs.Load() == 0 {
++		s.access.Lock()
+ 		s.rules = nil
++		s.access.Unlock()
+ 	}
+ }
+ 
+@@ -194,14 +211,18 @@ func (s *LocalRuleSet) UnregisterCallback(element *list.Element[adapter.RuleSetU
+ }
+ 
+ func (s *LocalRuleSet) Close() error {
++	s.access.Lock()
++	s.closed = true
+ 	s.rules = nil
++	s.access.Unlock()
++	// Not under the lock: a reload callback still running may need it to finish.
+ 	return common.Close(common.PtrOrNil(s.watcher))
+ }
+ 
+ func (s *LocalRuleSet) Match(metadata *adapter.InboundContext) bool {
+-	return matchAnyHeadlessRule(s.rules, metadata)
++	return matchAnyHeadlessRule(s.currentRules(), metadata)
+ }
+ 
+ func (s *LocalRuleSet) mergeableRule() *DefaultHeadlessRule {
+-	return mergeableRuleIn(s.rules)
++	return mergeableRuleIn(s.currentRules())
+ }

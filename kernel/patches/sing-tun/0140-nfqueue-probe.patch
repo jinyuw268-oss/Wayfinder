@@ -1,0 +1,16 @@
+nft queue 表达式能力探测:启用首包预匹配之前,先在 tun 所在的网络命名空间里用随机命名的临时表、无 hook 的普通链,
+在同一个原子批次里建表、加 queue 规则、删表;内核不支持 queue 表达式时只跳过首包预匹配,redirect、标记与其余
+nftables 规则照常建立。NFQUEUE 监听本身起不来时沿用原有的降级。
+实现见 kernel/overlay/sing-tun/wayfinder_nfqueue_probe_linux.go,回归测试见同目录 _test.go。
+
+--- a/redirect_linux.go
++++ b/redirect_linux.go
+@@ -164,7 +164,7 @@ func (r *autoRedirect) Start() error {
+ 		r.redirectServer = server
+ 	}
+ 	if r.useNFTables {
+-		if r.handler != nil {
++		if r.handler != nil && r.wayfinderNFTQueueUsable() {
+ 			var handler *nfqueueHandler
+ 			handler, err = newNFQueueHandler(nfqueueOptions{
+ 				Context:    r.ctx,

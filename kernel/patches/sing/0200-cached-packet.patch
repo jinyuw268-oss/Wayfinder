@@ -1,0 +1,80 @@
+缓存的首个 UDP 包只交付一次:CachedPacketConn 有两条取走缓存包的路径,ReadCachedPacket 用原子标志抢,
+ReadPacket 却只看缓冲区指针是否为空。先经 ReadPacket 读过之后再 ReadCachedPacket,会交出一个没有缓冲区的包
+(使用方读它时空指针);两条路并发时会把同一个包交付两次,或对已被另一方清空的指针调用 DecRef。
+现在 ReadPacket、ReadCachedPacket 与 Close 认同一个「已取走」标志,谁先把标志置上谁拿走缓冲区并负责交付或释放,
+其余调用一律视为已取走(ReadPacket 改读底层连接,ReadCachedPacket 返回 nil);ReaderReplaceable 也按这个标志判断,
+不再读缓冲区指针。ReadPacket 拿到缓存包后若复制失败(调用方给的缓冲区已满),照旧返回错误,缓存包随之释放。
+回归测试见 kernel/overlay/sing/common/bufio/wayfinder_cached_packet_test.go。
+
+--- a/common/bufio/cache.go
++++ b/common/bufio/cache.go
+@@ -178,32 +178,43 @@ func NewCachedPacketConn(conn N.PacketConn, buffer *buf.Buffer, destination M.So
+ 	}
+ }
+ 
++// takeCached hands the cached packet to exactly one caller. ReadPacket, ReadCachedPacket and Close
++// all claim it through the same taken flag: whoever flips the flag first owns the buffer (the
++// reference held by the conn already dropped), and everyone after that gets nil. Only the owner
++// touches c.buffer once the conn is shared, so concurrent callers never see it half taken.
++func (c *CachedPacketConn) takeCached() *buf.Buffer {
++	if !c.taken.CompareAndSwap(false, true) {
++		return nil
++	}
++	cached := c.buffer
++	c.buffer = nil
++	if cached != nil {
++		cached.DecRef()
++	}
++	return cached
++}
++
+ func (c *CachedPacketConn) ReadPacket(buffer *buf.Buffer) (destination M.Socksaddr, err error) {
+-	if c.buffer != nil {
+-		_, err = buffer.ReadOnceFrom(c.buffer)
+-		if err != nil {
+-			return M.Socksaddr{}, err
+-		}
+-		c.buffer.DecRef()
+-		c.buffer.Release()
+-		c.buffer = nil
+-		return c.destination, nil
++	cached := c.takeCached()
++	if cached == nil {
++		return c.PacketConn.ReadPacket(buffer)
++	}
++	_, err = buffer.ReadOnceFrom(cached)
++	cached.Release()
++	if err != nil {
++		return M.Socksaddr{}, err
+ 	}
+-	return c.PacketConn.ReadPacket(buffer)
++	return c.destination, nil
+ }
+ 
+ func (c *CachedPacketConn) ReadCachedPacket() *N.PacketBuffer {
+-	if !c.taken.CompareAndSwap(false, true) {
++	cached := c.takeCached()
++	if cached == nil {
+ 		return nil
+ 	}
+-	buffer := c.buffer
+-	c.buffer = nil
+-	if buffer != nil {
+-		buffer.DecRef()
+-	}
+ 	packet := N.NewPacketBuffer()
+ 	*packet = N.PacketBuffer{
+-		Buffer:      buffer,
++		Buffer:      cached,
+ 		Destination: c.destination,
+ 	}
+ 	return packet
+@@ -214,7 +225,7 @@ func (c *CachedPacketConn) Upstream() any {
+ }
+ 
+ func (c *CachedPacketConn) ReaderReplaceable() bool {
+-	return c.buffer == nil
++	return c.taken.Load()
+ }
+ 
+ func (c *CachedPacketConn) WriterReplaceable() bool {

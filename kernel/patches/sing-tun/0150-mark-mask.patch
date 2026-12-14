@@ -1,0 +1,191 @@
+输出与重置标记按掩码判断(与 mwan3 共存,需求 9.3):上游按整字比较 auto_redirect 的标记(nft 的 meta mark / ct mark
+等于某值、ip rule 的 fwmark 不带掩码)。mwan3 在 mangle OUTPUT 上按自己的掩码(缺省 0x3F00)给内核自己发出的包加位,
+输出标记 0x24 成了 0x124,整字比较认不出这是内核自己的流量:TCP 被 nat output 重定向回内核,UDP 被预匹配判进 tun,
+形成回环。改成只看三个标记占用的位(输入 | 输出 | 重置):排除链与 nat 链里认输出标记的规则、预匹配里认输出标记与
+重置标记的规则、策略路由里认输出标记的两条(跳过 tun 的 goto 与主表之后的兜底)。没配放行位时给不进 tun 的 UDP /
+ICMP 写输出标记,也改成只改这些位。输入标记照上游整字比较、整字写入:进 tun 的包要整字写成输入标记,mwan3 在更靠前
+的策略路由里才不会按它的位把包带走。
+掩码与表达式片段见 kernel/overlay/sing-tun/wayfinder_mark_mask_linux.go,回归测试见 wayfinder_mark_mask_linux_test.go。
+--- a/redirect_nftables.go
++++ b/redirect_nftables.go
+@@ -265,7 +265,7 @@ func (r *autoRedirect) setupNFTables() e
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+ 			Chain: chainPreRoutingUDP,
+-			Exprs: r.wayfinderPassMarkBypassExprs([]expr.Any{
++			Exprs: r.wayfinderPassMarkBypassExprs(append([]expr.Any{
+ 				&expr.Ct{
+ 					Key:      expr.CtKeyMARK,
+ 					Register: 1,
+@@ -275,26 +275,7 @@ func (r *autoRedirect) setupNFTables() e
+ 					Register: 1,
+ 					Data:     binaryutil.NativeEndian.PutUint32(r.tunOptions.AutoRedirectInputMark),
+ 				},
+-				&expr.Immediate{
+-					Register: 1,
+-					Data:     binaryutil.NativeEndian.PutUint32(r.tunOptions.AutoRedirectOutputMark),
+-				},
+-				&expr.Meta{
+-					Key:            expr.MetaKeyMARK,
+-					Register:       1,
+-					SourceRegister: true,
+-				},
+-				&expr.Meta{
+-					Key:      expr.MetaKeyMARK,
+-					Register: 1,
+-				},
+-				&expr.Ct{
+-					Key:            expr.CtKeyMARK,
+-					Register:       1,
+-					SourceRegister: true,
+-				},
+-				&expr.Counter{},
+-			}),
++			}, r.wayfinderSetOutputMarkExprs()...)),
+ 		})
+ 	}
+ 
+@@ -474,24 +455,20 @@ func (r *autoRedirect) nftablesAddPreMat
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+ 			Chain: chain,
+-			Exprs: []expr.Any{
+-				&expr.Meta{Key: expr.MetaKeyMARK, Register: 1},
+-				&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(mark)},
++			Exprs: append(r.wayfinderMarkMatch(wayfinderLoadMeta(), mark, expr.CmpOpEq),
+ 				&expr.Ct{Key: expr.CtKeyMARK, Register: 1, SourceRegister: true},
+ 				&expr.Counter{},
+ 				&expr.Verdict{Kind: expr.VerdictReturn},
+-			},
++			),
+ 		})
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+ 			Chain: chain,
+-			Exprs: []expr.Any{
+-				&expr.Ct{Key: expr.CtKeyMARK, Register: 1},
+-				&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(mark)},
++			Exprs: append(r.wayfinderMarkMatch(wayfinderLoadCt(), mark, expr.CmpOpEq),
+ 				&expr.Meta{Key: expr.MetaKeyMARK, Register: 1, SourceRegister: true},
+ 				&expr.Counter{},
+ 				&expr.Verdict{Kind: expr.VerdictReturn},
+-			},
++			),
+ 		})
+ 	}
+ 
+@@ -572,14 +549,13 @@ func (r *autoRedirect) nftablesAddPreMat
+ 	nft.AddRule(&nftables.Rule{
+ 		Table: table,
+ 		Chain: chain,
+-		Exprs: []expr.Any{
++		Exprs: append(append([]expr.Any{
+ 			&expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1},
+ 			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{unix.IPPROTO_TCP}},
+-			&expr.Meta{Key: expr.MetaKeyMARK, Register: 1},
+-			&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(r.effectiveResetMark())},
++		}, r.wayfinderMarkMatch(wayfinderLoadMeta(), r.effectiveResetMark(), expr.CmpOpEq)...),
+ 			&expr.Counter{},
+ 			&expr.Reject{Type: unix.NFT_REJECT_TCP_RST},
+-		},
++		),
+ 	})
+ 
+ 	err = r.nftablesCreateExcludeRules(nft, table, chain)
+--- a/redirect_nftables_rules.go
++++ b/redirect_nftables_rules.go
+@@ -172,41 +172,23 @@ func (r *autoRedirect) nftablesCreateExc
+ 		nft.AddRule(&nftables.Rule{
+ 			Table: table,
+ 			Chain: chain,
+-			Exprs: []expr.Any{
+-				&expr.Meta{
+-					Key:      expr.MetaKeyMARK,
+-					Register: 1,
+-				},
+-				&expr.Cmp{
+-					Op:       expr.CmpOpEq,
+-					Register: 1,
+-					Data:     binaryutil.NativeEndian.PutUint32(r.tunOptions.AutoRedirectOutputMark),
+-				},
++			Exprs: append(r.wayfinderMarkMatch(wayfinderLoadMeta(), r.tunOptions.AutoRedirectOutputMark, expr.CmpOpEq),
+ 				&expr.Counter{},
+ 				&expr.Verdict{
+ 					Kind: expr.VerdictReturn,
+ 				},
+-			},
++			),
+ 		})
+ 		if chain.Type == nftables.ChainTypeRoute {
+ 			nft.AddRule(&nftables.Rule{
+ 				Table: table,
+ 				Chain: chain,
+-				Exprs: []expr.Any{
+-					&expr.Ct{
+-						Key:      expr.CtKeyMARK,
+-						Register: 1,
+-					},
+-					&expr.Cmp{
+-						Op:       expr.CmpOpEq,
+-						Register: 1,
+-						Data:     binaryutil.NativeEndian.PutUint32(r.tunOptions.AutoRedirectOutputMark),
+-					},
++				Exprs: append(r.wayfinderMarkMatch(wayfinderLoadCt(), r.tunOptions.AutoRedirectOutputMark, expr.CmpOpEq),
+ 					&expr.Counter{},
+ 					&expr.Verdict{
+ 						Kind: expr.VerdictReturn,
+ 					},
+-				},
++				),
+ 			})
+ 		}
+ 	}
+@@ -215,12 +197,10 @@ func (r *autoRedirect) nftablesCreateExc
+ 			nft.AddRule(&nftables.Rule{
+ 				Table: table,
+ 				Chain: chain,
+-				Exprs: []expr.Any{
+-					&expr.Ct{Key: expr.CtKeyMARK, Register: 1},
+-					&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: binaryutil.NativeEndian.PutUint32(mark)},
++				Exprs: append(r.wayfinderMarkMatch(wayfinderLoadCt(), mark, expr.CmpOpEq),
+ 					&expr.Counter{},
+ 					&expr.Verdict{Kind: expr.VerdictReturn},
+-				},
++				),
+ 			})
+ 		}
+ 	}
+--- a/tun_linux.go
++++ b/tun_linux.go
+@@ -725,6 +725,7 @@ func (t *NativeTun) rules() []*netlink.R
+ 			it.Priority = priority
+ 			it.Mark = t.options.AutoRedirectOutputMark
+ 			it.MarkSet = true
++			it.Mask = t.wayfinderMarkMask()
+ 			it.Goto = priority + 2
+ 			it.Family = unix.AF_INET
+ 			rules = append(rules, it)
+@@ -749,6 +750,7 @@ func (t *NativeTun) rules() []*netlink.R
+ 			it.Priority = priority6
+ 			it.Mark = t.options.AutoRedirectOutputMark
+ 			it.MarkSet = true
++			it.Mask = t.wayfinderMarkMask()
+ 			it.Goto = priority6 + 2
+ 			it.Family = unix.AF_INET6
+ 			rules = append(rules, it)
+@@ -775,6 +777,7 @@ func (t *NativeTun) rules() []*netlink.R
+ 			it.Priority = t.options.IPRoute2AutoRedirectFallbackRuleIndex
+ 			it.Mark = t.options.AutoRedirectOutputMark
+ 			it.MarkSet = true
++			it.Mask = t.wayfinderMarkMask()
+ 			it.Invert = true
+ 			it.Table = t.options.IPRoute2TableIndex
+ 			it.Family = unix.AF_INET
+@@ -785,6 +788,7 @@ func (t *NativeTun) rules() []*netlink.R
+ 			it.Priority = t.options.IPRoute2AutoRedirectFallbackRuleIndex
+ 			it.Mark = t.options.AutoRedirectOutputMark
+ 			it.MarkSet = true
++			it.Mask = t.wayfinderMarkMask()
+ 			it.Invert = true
+ 			it.Table = t.options.IPRoute2TableIndex
+ 			it.Family = unix.AF_INET6

@@ -1,0 +1,51 @@
+OpenWrt fw4:放行 tun 的规则直接插链,不执行 fw4 reload。/etc/nftables.d 下的片段照写(以后谁重载 fw4 都会带上同样的
+规则);当下把放行 tun 的规则直接插到 fw4 input / forward 链首,收尾时按注释删除。插入前按注释先删已有的(上次没收尾
+干净的、别人重载时由片段带上的),不会重复;插 / 删用单独的连接单独提交,与 auto_redirect 自己那张表的批次互不牵连,
+撞上别人的 fw4 reload 时重新列一遍再提交一次。全程不执行 fw4 reload。
+实现见 kernel/overlay/sing-tun/wayfinder_fw4_insert.go,回归测试见同目录 wayfinder_fw4_insert_linux_test.go。
+
+--- a/redirect_nftables_rules_openwrt.go
++++ b/redirect_nftables_rules_openwrt.go
+@@ -8,7 +8,6 @@ import (
+ 
+ 	"github.com/sagernet/nftables"
+ 	E "github.com/sagernet/sing/common/exceptions"
+-	"github.com/sagernet/sing/common/shell"
+ )
+ 
+ func (r *autoRedirect) configureOpenWRTFirewall4(nft *nftables.Conn, cleanup bool) error {
+@@ -16,11 +15,11 @@ func (r *autoRedirect) configureOpenWRTFirewall4(nft *nftables.Conn, cleanup boo
+ 	if err != nil {
+ 		return nil
+ 	}
+-	fw4Path, err := exec.LookPath("fw4")
++	_, err = exec.LookPath("fw4")
+ 	if err != nil {
+ 		return nil
+ 	}
+-	rulePath := "/etc/nftables.d/0-" + r.tableName + "-auto-redirect.nft"
++	rulePath := wayfinderFW4FragmentDir + "/0-" + r.tableName + "-auto-redirect.nft"
+ 	if !cleanup {
+ 		err = os.WriteFile(rulePath, []byte(`chain input {
+ 	type filter hook input priority filter; policy accept;
+@@ -36,17 +35,8 @@ chain forward {
+ 		if err != nil {
+ 			return E.Cause(err, "write fw4 rules")
+ 		}
+-	} else if _, err = os.Stat(rulePath); os.IsNotExist(err) {
+-		return nil
+-	} else {
+-		err = os.Remove(rulePath)
+-		if err != nil {
+-			return E.Cause(err, "clean fw4 rules")
+-		}
+-	}
+-	output, err := shell.Exec(fw4Path, "reload").Read()
+-	if err != nil {
+-		return E.Extend(E.Cause(err, "reload fw4 rules"), output)
++	} else if err = os.Remove(rulePath); err != nil && !os.IsNotExist(err) {
++		return E.Cause(err, "clean fw4 rules")
+ 	}
+-	return nil
++	return r.wayfinderSyncFW4Rules(!cleanup)
+ }

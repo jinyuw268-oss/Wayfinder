@@ -1,0 +1,47 @@
+expected_status:单节点与组测速接口接受 expected=<写法>,写错回 400。
+见 kernel/overlay/sing-box/experimental/clashapi/wayfinder_expected_status.go。
+
+--- a/experimental/clashapi/api_meta_group.go
++++ b/experimental/clashapi/api_meta_group.go
+@@ -7,7 +7,6 @@ import (
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+-	"github.com/sagernet/sing-box/common/urltest"
+ 	"github.com/sagernet/sing/common"
+ 	"github.com/sagernet/sing/common/json/badjson"
+ 
+@@ -73,7 +72,10 @@ func getGroupDelay(server *Server) func(w http.ResponseWriter, r *http.Request)
+ 			render.JSON(w, r, ErrBadRequest)
+ 			return
+ 		}
+-		var expected urltest.StatusSet
++		expected, ok := wayfinderExpectedParam(w, r)
++		if !ok {
++			return
++		}
+ 
+ 		result, err := wayfinderProbeGroup(server, w, r, outboundGroup, url, expected, time.Millisecond*time.Duration(timeout))
+ 		if err != nil {
+--- a/experimental/clashapi/proxies.go
++++ b/experimental/clashapi/proxies.go
+@@ -9,7 +9,6 @@ import (
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+-	"github.com/sagernet/sing-box/common/urltest"
+ 	C "github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/protocol/group"
+ 	"github.com/sagernet/sing/common"
+@@ -221,7 +220,10 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request)
+ 			render.JSON(w, r, ErrBadRequest)
+ 			return
+ 		}
+-		var expected urltest.StatusSet
++		expected, ok := wayfinderExpectedParam(w, r)
++		if !ok {
++			return
++		}
+ 
+ 		proxy := r.Context().Value(CtxKeyProxy).(adapter.Outbound)
+ 		realTag := group.RealTag(server.outbound, proxy)

@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "components": {
+    "routing-geosite-data": {
+      "name": "域名分类规则集 sing-geosite（面板运行时下载，不随仓库与发布包分发）",
+      "category": "third-party",
+      "license": "GPL-3.0-or-later AND MIT",
+      "source": "https://github.com/SagerNet/sing-geosite 的 rule-set 分支（域名数据来自 https://github.com/v2fly/domain-list-community;下载回退为 jsDelivr 的同一仓库内容）",
+      "attribution": "分流规则集由面板在运行时从 SagerNet/sing-geosite 下载（仓库许可 GPL-3.0-or-later，域名数据来自 v2fly/domain-list-community,MIT 许可）；本仓库与发布包都不收录这些文件。"
+    },
+    "routing-geoip-data": {
+      "name": "IP 归属地规则集 sing-geoip（面板运行时下载，不随仓库与发布包分发）",
+      "category": "third-party",
+      "license": "GPL-3.0-or-later AND LicenseRef-MaxMind-GeoLite2-EULA",
+      "source": "https://github.com/SagerNet/sing-geoip 的 rule-set 分支（数据来自 MaxMind GeoLite2，经 https://github.com/Dreamacro/maxmind-geoip;下载回退为 jsDelivr 的同一仓库内容）",
+      "attribution": "This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com. 规则集由面板在运行时从 SagerNet/sing-geoip 下载（仓库许可 GPL-3.0-or-later）；本仓库与发布包都不收录这些文件。"
+    },
+    "routing-meta-geosite-data": {
+      "name": "域名分类规则集 meta-rules-dat geo/geosite（第二来源，面板运行时下载，不随仓库与发布包分发）",
+      "category": "third-party",
+      "license": "GPL-3.0-only AND MIT",
+      "source": "https://github.com/MetaCubeX/meta-rules-dat 的 sing 分支 geo/geosite 目录，只用于主来源 sing-geosite 里没有的规则集（名单 internal/routing/second_source.txt）；域名数据来自 https://github.com/v2fly/domain-list-community 与 https://github.com/Loyalsoldier/domain-list-custom、gfwlist 等，见该仓库 README 的致谢；下载回退为 jsDelivr 的同一仓库内容",
+      "attribution": "主来源里没有的分流规则集由面板在运行时从 MetaCubeX/meta-rules-dat 下载（仓库许可 GPL-3.0，域名数据主要来自 v2fly/domain-list-community,MIT 许可）；本仓库与发布包都不收录这些文件。"
+    },
+    "routing-meta-geoip-data": {
+      "name": "IP 规则集 meta-rules-dat geo/geoip（第二来源，面板运行时下载，不随仓库与发布包分发）",
+      "category": "third-party",
+      "license": "GPL-3.0-only AND CC-BY-SA-4.0 AND LicenseRef-MaxMind-GeoLite2-EULA",
+      "source": "https://github.com/MetaCubeX/meta-rules-dat 的 sing 分支 geo/geoip 目录，只用于主来源 sing-geoip 里没有的规则集（名单 internal/routing/second_source.txt，如 geoip-telegram、geoip-private）；由 https://github.com/Loyalsoldier/geoip 的 geoip.dat 换算，国家和地区数据来自 MaxMind GeoLite2；下载回退为 jsDelivr 的同一仓库内容",
+      "attribution": "This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com. 主来源里没有的 IP 规则集由面板在运行时从 MetaCubeX/meta-rules-dat 下载（仓库许可 GPL-3.0；数据取自 Loyalsoldier/geoip，许可 CC-BY-SA-4.0 与 GPL-3.0）；本仓库与发布包都不收录这些文件。"
+    },
+    "routing-second-source-names": {
+      "name": "规则集第二来源名单（只有规则集名）",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "由 packaging/migrate/gen_rulesets.py 按 https://github.com/MetaCubeX/meta-rules-dat 的 sing 分支与 https://github.com/SagerNet/sing-geoip、https://github.com/SagerNet/sing-geosite 的 rule-set 分支的文件列表生成，只收录文件名（去掉 .srs、加种类前缀），不含规则集内容"
+    }
+  },
+  "rules": [
+    {
+      "glob": "internal/routing/second_source.txt",
+      "component": "routing-second-source-names"
+    }
+  ],
+  "reference": []
+}

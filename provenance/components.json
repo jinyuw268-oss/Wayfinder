@@ -1,0 +1,475 @@
+{
+  "schema": 1,
+  "categories": {
+    "upstream": "开源地基照用：直接使用的开源项目原文，按其许可使用并标注",
+    "third-party": "第三方素材：原样收录的第三方文本或素材，按其许可标注",
+    "original": "原创：本仓库自写（含由本仓库工具生成的文件）",
+    "reference": "原版自加需重写：参考产品在开源地基之上自加的部分，只能由本仓库自写实现承接，不得以文件形式收录"
+  },
+  "allowedLicenses": [
+    "GPL-3.0-or-later",
+    "MIT",
+    "MIT-0",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Apache-2.0",
+    "MPL-2.0",
+    "0BSD",
+    "BlueOak-1.0.0",
+    "CC0-1.0",
+    "Unlicense",
+    "LicenseRef-GPL-3.0-license-text"
+  ],
+  "laneDirs": {
+    "r": [
+      "internal/routing/",
+      "internal/dns/",
+      "internal/tproxy/",
+      "internal/diagnose/"
+    ],
+    "kr": [
+      "kernel/"
+    ]
+  },
+  "components": {
+    "panel-source": {
+      "name": "面板服务、前端与构建工具",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓库自写"
+    },
+    "generated": {
+      "name": "生成文件：go.mod / go.sum、前端锁文件、前端接口类型、冻结清单",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "由 go、npm 与 tools/apigen、tools/repocheck 从本仓库内容生成"
+    },
+    "repo-docs": {
+      "name": "文档：说明、来源清单",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓库自写"
+    },
+    "repo-config": {
+      "name": "仓库配置：git 设置、钩子、来源清单数据",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓库自写"
+    },
+    "web-assets": {
+      "name": "前端静态素材（图标等）",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓库自绘"
+    },
+    "license-gpl3": {
+      "name": "GNU GPL 第 3 版许可证全文",
+      "category": "third-party",
+      "license": "LicenseRef-GPL-3.0-license-text",
+      "source": "https://www.gnu.org/licenses/gpl-3.0.txt(原样收录,SHA-256 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986)",
+      "attribution": "许可证文本版权归自由软件基金会，允许原样复制分发",
+      "verbatim": true
+    }
+  },
+  "rules": [
+    {
+      "glob": "build.sh",
+      "component": "repo-config"
+    },
+    {
+      "glob": "LICENSE",
+      "component": "license-gpl3"
+    },
+    {
+      "glob": "go.mod",
+      "component": "generated"
+    },
+    {
+      "glob": "go.sum",
+      "component": "generated"
+    },
+    {
+      "glob": "contracts.lock",
+      "component": "generated"
+    },
+    {
+      "glob": "web/package-lock.json",
+      "component": "generated"
+    },
+    {
+      "glob": "web/src/api/generated/**",
+      "component": "generated"
+    },
+    {
+      "glob": "**/*.md",
+      "component": "repo-docs"
+    },
+    {
+      "glob": ".gitignore",
+      "component": "repo-config"
+    },
+    {
+      "glob": ".gitattributes",
+      "component": "repo-config"
+    },
+    {
+      "glob": "provenance/**",
+      "component": "repo-config"
+    },
+    {
+      "glob": "web/public/**",
+      "component": "web-assets"
+    },
+    {
+      "glob": "cmd/**",
+      "component": "panel-source"
+    },
+    {
+      "glob": "internal/**",
+      "component": "panel-source"
+    },
+    {
+      "glob": "tools/**",
+      "component": "panel-source"
+    },
+    {
+      "glob": "web/**",
+      "component": "panel-source"
+    },
+    {
+      "glob": "packaging/**",
+      "component": "panel-source"
+    },
+    {
+      "glob": "kernel/**",
+      "component": "panel-source"
+    }
+  ],
+  "frozen": [
+    "go.mod",
+    "go.sum",
+    "cmd/wayfinder/*.go",
+    "internal/model/*.go",
+    "internal/apiregistry/*.go",
+    "internal/ports/*.go",
+    "internal/httpserver/*.go",
+    "internal/buildinfo/*.go",
+    "internal/deps/*.go",
+    "internal/settings/doc.go",
+    "internal/settings/document.go",
+    "internal/settings/store.go",
+    "internal/settings/defaults.go",
+    "internal/settings/redact.go",
+    "internal/kconfig/doc.go",
+    "internal/kconfig/config.go",
+    "internal/kconfig/contributor.go",
+    "internal/kconfig/tags.go",
+    "web/embed.go",
+    "web/package.json",
+    "web/package-lock.json",
+    "web/vite.config.ts",
+    "web/tsconfig.json",
+    "web/index.html",
+    "web/src/main.ts",
+    "web/src/App.vue",
+    "web/src/env.d.ts",
+    "web/src/api/**",
+    "web/src/router/**",
+    "web/src/styles/**",
+    "web/src/components/**",
+    "web/src/composables/**",
+    "tools/**",
+    "provenance/components.json"
+  ],
+  "goModules": {
+    "github.com/sagernet/sing-box": {
+      "license": "GPL-3.0-or-later",
+      "category": "upstream",
+      "use": "内核配置的 option 类型、常量、规则集读写；另附加条款：衍生作品不得使用其名称或暗示关联",
+      "shipped": true
+    },
+    "github.com/sagernet/sing": {
+      "license": "GPL-3.0-or-later",
+      "category": "upstream",
+      "use": "按类型编码内核配置的 JSON 支持",
+      "shipped": true
+    },
+    "github.com/coder/websocket": {
+      "license": "ISC",
+      "category": "upstream",
+      "use": "WebSocket 服务端与客户端",
+      "shipped": true
+    },
+    "go.yaml.in/yaml/v3": {
+      "license": "MIT AND Apache-2.0",
+      "category": "upstream",
+      "use": "订阅里的 YAML 配置",
+      "shipped": true
+    },
+    "github.com/miekg/dns": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "DNS 报文",
+      "shipped": true
+    },
+    "golang.org/x/crypto": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "访问密码哈希",
+      "shipped": true
+    },
+    "golang.org/x/net": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "域名规范化与公共后缀",
+      "shipped": true
+    },
+    "golang.org/x/sync": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "并发额度与合并请求",
+      "shipped": true
+    },
+    "golang.org/x/sys": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "Linux 系统调用",
+      "shipped": true
+    },
+    "golang.org/x/time": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "限速",
+      "shipped": true
+    },
+    "github.com/google/go-cmp": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "测试比较（不进产物）",
+      "shipped": false
+    }
+  },
+  "npmPackages": {
+    "vue": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "前端框架",
+      "shipped": true
+    },
+    "vue-router": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "前端路由",
+      "shipped": true
+    },
+    "@lucide/vue": {
+      "license": "ISC",
+      "category": "upstream",
+      "use": "图标组件（按需打包）",
+      "shipped": true
+    },
+    "@tanstack/vue-virtual": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "长列表虚拟滚动",
+      "shipped": true
+    },
+    "uplot": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "时序图表",
+      "shipped": true
+    },
+    "uqr": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "二维码生成",
+      "shipped": true
+    },
+    "vite": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "构建工具（不进产物）",
+      "shipped": false
+    },
+    "@vitejs/plugin-vue": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "构建插件（不进产物）",
+      "shipped": false
+    },
+    "typescript": {
+      "license": "Apache-2.0",
+      "category": "upstream",
+      "use": "类型检查（不进产物）",
+      "shipped": false
+    },
+    "vue-tsc": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "类型检查（不进产物）",
+      "shipped": false
+    },
+    "@vue/tsconfig": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "类型检查配置（不进产物）",
+      "shipped": false
+    },
+    "@types/node": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "类型声明（不进产物）",
+      "shipped": false
+    },
+    "vitest": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "单元测试（不进产物）",
+      "shipped": false
+    },
+    "@vue/test-utils": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "组件测试（不进产物）",
+      "shipped": false
+    },
+    "jsdom": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "测试环境（不进产物）",
+      "shipped": false
+    },
+    "eslint": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "代码检查（不进产物）",
+      "shipped": false
+    },
+    "@eslint/js": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "代码检查规则（不进产物）",
+      "shipped": false
+    },
+    "eslint-plugin-vue": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "代码检查规则（不进产物）",
+      "shipped": false
+    },
+    "vue-eslint-parser": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "代码检查（不进产物）",
+      "shipped": false
+    },
+    "typescript-eslint": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "代码检查（不进产物）",
+      "shipped": false
+    },
+    "globals": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "代码检查（不进产物）",
+      "shipped": false
+    },
+    "prettier": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "格式化（不进产物）",
+      "shipped": false
+    }
+  },
+  "npmDevPolicy": "开发依赖不进产物；锁文件里全部包的许可须在 allowedLicenses 内",
+  "reference": [
+    {
+      "id": "ref-panel-service",
+      "feature": "面板服务端：接口、鉴权、配置生成、内核进程管理、订阅、分流、DNS、透明代理、测速调度、实时态、备份与分享",
+      "implementedBy": [
+        "cmd/wayfinder",
+        "internal/"
+      ],
+      "status": "rewritten"
+    },
+    {
+      "id": "ref-web-ui",
+      "feature": "浏览器界面：概览 / 代理 / 连接 / 日志 / 规则 / 设置及各设置页",
+      "implementedBy": [
+        "web/"
+      ],
+      "status": "rewritten"
+    },
+    {
+      "id": "ref-install-tooling",
+      "feature": "安装、原地升级、卸载、开机自启、LuCI 入口与旧数据迁移",
+      "implementedBy": [
+        "packaging/"
+      ],
+      "status": "rewritten"
+    },
+    {
+      "id": "ref-kernel-extensions",
+      "feature": "内核扩展能力（运行中替换出站、测速排队与复查、可接受状态码、直连应答放行、放行位、常驻内存统计等）",
+      "implementedBy": [
+        "kernel/"
+      ],
+      "status": "rewritten"
+    },
+    {
+      "id": "ref-default-content",
+      "feature": "默认分流条目、规则集来源、测速地址、出厂默认组等默认内容",
+      "implementedBy": [
+        "internal/routing",
+        "internal/probe",
+        "internal/outbound"
+      ],
+      "status": "rewritten"
+    },
+    {
+      "id": "oos-client-apps",
+      "feature": "Android / macOS / Windows / iOS 客户端、客户端配置同步与配对、客户端下载",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-multiplatform",
+      "feature": "多平台分发与 arm64 构建",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-external-controller",
+      "feature": "由面板后端代连外部控制器（其他代理内核的管理接口）",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-subscription-login",
+      "feature": "订阅提供方账号登录后取订阅链接",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-uncontrolled-update",
+      "feature": "检查新版本并导向外部来源在线升级",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-memory-watchdog",
+      "feature": "常驻内存超限即重启面板的看门狗",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-sample-data",
+      "feature": "读取失败时以示例数据顶替的界面行为",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    }
+  ]
+}

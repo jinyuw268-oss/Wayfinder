@@ -1,0 +1,15 @@
+tun 设备句柄带 O_CLOEXEC:打开 /dev/net/tun 时加上 O_CLOEXEC,内核拉起的子进程(如 fw4 及其脚本)不再继承 tun 句柄,
+内核退出后 tun 不会被残留的子进程占着、下一个内核不会遇到 TUNSETIFF: device or resource busy。
+回归测试见 kernel/overlay/sing-tun/wayfinder_tun_cloexec_linux_test.go。
+
+--- a/tun_linux.go
++++ b/tun_linux.go
+@@ -102,7 +102,7 @@ func init() {
+ }
+ 
+ func open(name string, vnetHdr bool) (int, error) {
+-	fd, err := unix.Open(controlPath, unix.O_RDWR, 0)
++	fd, err := unix.Open(controlPath, unix.O_RDWR|unix.O_CLOEXEC, 0)
+ 	if err != nil {
+ 		return -1, E.Cause(err, "open ", controlPath)
+ 	}

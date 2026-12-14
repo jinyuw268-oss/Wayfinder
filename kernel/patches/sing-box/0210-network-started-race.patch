@@ -1,0 +1,43 @@
+启动状态的数据竞争:上游 route/network.go 的 NetworkManager.started 是普通 bool,PostStart 收尾时写;默认网卡监视在
+初始化阶段就发出一次默认网卡更新,更新协程在 updateInterface 里读它,两边没有同步,竞态检测器每次起内核都会报。改成
+atomic.Bool:PostStart 里 Store,updateInterface 里 Load。行为不变:启动完成前的默认网卡更新不触发网络重置,完成后的
+才触发。上游 testing 分支已改成在锁里读写启动状态,升级到带那个修复的版本时删掉本补丁。
+回归测试见 kernel/overlay/sing-box/route/wayfinder_network_started_race_test.go(只在 -race 下编译),同目录的
+wayfinder_udp_reject_leak_test.go 也不再排除 -race。
+--- a/route/network.go
++++ b/route/network.go
+@@ -9,6 +9,7 @@ import (
+ 	"runtime"
+ 	"strings"
+ 	"sync"
++	"sync/atomic"
+ 	"syscall"
+ 	"time"
+ 
+@@ -64,7 +65,7 @@ type NetworkManager struct {
+ 	interfaceUpdateRunAccess sync.Mutex
+ 	powerUpdateAccess        sync.Mutex
+ 	powerUpdateCancel        context.CancelFunc
+-	started                  bool
++	started                  atomic.Bool
+ }
+ 
+ func NewNetworkManager(ctx context.Context, logger logger.ContextLogger, options option.RouteOptions, dnsOptions option.DNSOptions) (*NetworkManager, error) {
+@@ -217,7 +218,7 @@ func (r *NetworkManager) Start(stage ada
+ 				}
+ 			}
+ 		}
+-		r.started = true
++		r.started.Store(true)
+ 	}
+ 	return nil
+ }
+@@ -571,7 +572,7 @@ func (r *NetworkManager) updateInterface
+ 	if ctx.Err() != nil {
+ 		return
+ 	}
+-	if !r.started {
++	if !r.started.Load() {
+ 		return
+ 	}
+ 	r.ResetNetwork(ctx)

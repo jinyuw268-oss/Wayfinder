@@ -1,0 +1,24 @@
+放行位(pass_mark)选项:tun 入站新增 "pass_mark"(写法同 auto_redirect_input_mark,如 "0x02000000"),原样交给
+sing-tun 的 auto_redirect;不写时行为与上游相同。规则一侧见 kernel/patches/sing-tun/0100-pass-mark-rules.patch,
+能力公告见 kernel/overlay/sing-box/experimental/clashapi/wayfinder_pass_mark.go。
+
+--- a/option/tun.go
++++ b/option/tun.go
+@@ -26,6 +26,7 @@ type TunInboundOptions struct {
+ 	AutoRedirectOutputMark        FwMark                           `json:"auto_redirect_output_mark,omitempty"`
+ 	AutoRedirectResetMark         FwMark                           `json:"auto_redirect_reset_mark,omitempty"`
+ 	AutoRedirectNFQueue           uint16                           `json:"auto_redirect_nfqueue,omitempty"`
++	PassMark                      FwMark                           `json:"pass_mark,omitempty"`
+ 	AutoRedirectFallbackRuleIndex int                              `json:"auto_redirect_iproute2_fallback_rule_index,omitempty"`
+ 	ExcludeMPTCP                  bool                             `json:"exclude_mptcp,omitempty"`
+ 	LoopbackAddress               badoption.Listable[netip.Addr]   `json:"loopback_address,omitempty"`
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -212,6 +212,7 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+ 			AutoRedirectOutputMark:                outputMark,
+ 			AutoRedirectResetMark:                 resetMark,
+ 			AutoRedirectNFQueue:                   nfQueue,
++			PassMark:                              uint32(options.PassMark),
+ 			ExcludeMPTCP:                          options.ExcludeMPTCP,
+ 			Inet4LoopbackAddress:                  common.Filter(options.LoopbackAddress, netip.Addr.Is4),
+ 			Inet6LoopbackAddress:                  common.Filter(options.LoopbackAddress, netip.Addr.Is6),

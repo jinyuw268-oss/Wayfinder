@@ -1,0 +1,81 @@
+nftables 批量提交前按消息条数放大接收缓冲:内核把一个批次的全部应答(每条消息的确认、回显的规则)一次性塞进
+netlink 接收缓冲,放不下的直接丢弃,整批报 ENOBUFS(auto_redirect 因此退回纯 tun)。上游只在批次发不出去
+(EMSGSIZE)时才放大,而且用的是受 net.core.rmem_max 限制的 SO_RCVBUF。
+现在 Flush 发送前按批内消息条数(每条 1024 字节,与 nft 命令行相同)放大接收缓冲:先用不受 rmem_max 限制的
+SO_RCVBUFFORCE(要 CAP_NET_ADMIN),不行再退回 SO_RCVBUF;只放大不缩小,已经够大就不动;调不了的连接(如测试
+拨号器)照原样使用。EMSGSIZE 之后的补救也改用同一个只放大的办法,不再把先前放大的缓冲调小。
+回归测试见 kernel/overlay/nftables/wayfinder_nft_rcvbuf_test.go。
+
+--- a/conn.go
++++ b/conn.go
+@@ -17,6 +17,7 @@ package nftables
+ import (
+ 	"errors"
+ 	"fmt"
++	"math"
+ 	"os"
+ 	"sync"
+ 	"syscall"
+@@ -260,6 +261,11 @@ func (cc *Conn) Flush() error {
+ 	defer func() { _ = closer() }()
+ 
+ 	batchMessages := batch(cc.messages)
++	// The kernel answers all messages of the batch at once (acknowledgements, echoed rules) and
++	// drops what does not fit into the receive buffer, failing the whole batch with ENOBUFS.
++	// Make room for the answers before sending. This is best effort: a socket that cannot be
++	// tuned is used as it is.
++	_ = growReceiveBuffer(conn, len(cc.messages)*receiveBufferPerMessage)
+ 	_, err = conn.SendMessages(batchMessages)
+ 	if errors.Is(err, syscall.EMSGSIZE) {
+ 		const netlinkReplyBufferOverhead = 1024
+@@ -272,7 +278,7 @@ func (cc *Conn) Flush() error {
+ 			batchSize += len(messageData)
+ 		}
+ 		readBufferSize := batchSize*2 + len(batchMessages)*netlinkReplyBufferOverhead
+-		err = conn.SetReadBuffer(readBufferSize)
++		err = growReceiveBuffer(conn, readBufferSize)
+ 		if err != nil {
+ 			return fmt.Errorf("SetReadBuffer: %w", err)
+ 		}
+@@ -305,6 +311,41 @@ func (cc *Conn) Flush() error {
+ 	return nil
+ }
+ 
++// receiveBufferPerMessage is the receive buffer room requested for the answers to one batched
++// message, the same per-command allowance the nft command line uses.
++const receiveBufferPerMessage = 1024
++
++// growReceiveBuffer asks for a receive buffer of at least size bytes and never shrinks it.
++// SO_RCVBUFFORCE comes first because, unlike SO_RCVBUF, it is not capped by
++// net.core.rmem_max; it needs CAP_NET_ADMIN, so SO_RCVBUF is the fallback. The kernel doubles
++// the requested size for its bookkeeping and reports the doubled value back, so that is what
++// the current size is compared with.
++func growReceiveBuffer(conn *netlink.Conn, size int) error {
++	if size <= 0 {
++		return nil
++	}
++	size = min(size, math.MaxInt32/2)
++	rawConn, err := conn.SyscallConn()
++	if err != nil {
++		return err
++	}
++	var setErr error
++	err = rawConn.Control(func(fd uintptr) {
++		current, getErr := unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUF)
++		if getErr == nil && current >= 2*size {
++			return
++		}
++		setErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUFFORCE, size)
++		if setErr != nil {
++			setErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_RCVBUF, size)
++		}
++	})
++	if err != nil {
++		return err
++	}
++	return setErr
++}
++
+ // FlushRuleset flushes the entire ruleset. See also
+ // https://wiki.nftables.org/wiki-nftables/index.php/Operations_at_ruleset_level
+ func (cc *Conn) FlushRuleset() {

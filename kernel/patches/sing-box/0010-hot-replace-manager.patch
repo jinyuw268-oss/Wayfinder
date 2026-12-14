@@ -1,0 +1,184 @@
+hot_replace_outbounds:运行中替换出站的管理器与 detour 部分。出站 / endpoint 表写时复制,同名替换原位替换、撤掉旧对象的依赖登记、
+默认出站随之更新,旧对象在锁外关闭(关不干净只记警告);删除前先查依赖;DetourDialer 每次拨号按名字取当前出站。
+实现见 kernel/overlay/sing-box/{adapter/outbound,adapter/endpoint,common/dialer}/wayfinder_hot_replace.go。
+
+--- a/adapter/endpoint/manager.go
++++ b/adapter/endpoint/manager.go
+@@ -9,7 +9,6 @@ import (
+ 	"github.com/sagernet/sing-box/common/taskmonitor"
+ 	C "github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/log"
+-	"github.com/sagernet/sing/common"
+ 	E "github.com/sagernet/sing/common/exceptions"
+ )
+ 
+@@ -102,17 +101,11 @@ func (m *Manager) Remove(tag string) error {
+ 		return os.ErrInvalid
+ 	}
+ 	delete(m.endpointByTag, tag)
+-	index := common.Index(m.endpoints, func(it adapter.Endpoint) bool {
+-		return it == endpoint
+-	})
+-	if index == -1 {
+-		panic("invalid endpoint index")
+-	}
+-	m.endpoints = append(m.endpoints[:index], m.endpoints[index+1:]...)
++	m.endpoints = wayfinderWithout(m.endpoints, endpoint)
+ 	started := m.started
+ 	m.access.Unlock()
+ 	if started {
+-		return endpoint.Close()
++		m.wayfinderCloseReplaced(endpoint)
+ 	}
+ 	return nil
+ }
+@@ -122,8 +115,14 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
+ 	if err != nil {
+ 		return err
+ 	}
++	var replacedEndpoint adapter.Endpoint
+ 	m.access.Lock()
+-	defer m.access.Unlock()
++	defer func() {
++		m.access.Unlock()
++		if replacedEndpoint != nil {
++			m.wayfinderCloseReplaced(replacedEndpoint)
++		}
++	}()
+ 	if m.started {
+ 		name := "endpoint/" + endpoint.Type() + "[" + endpoint.Tag() + "]"
+ 		for _, stage := range adapter.ListStartStages {
+@@ -137,20 +136,12 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
+ 	}
+ 	if existsEndpoint, loaded := m.endpointByTag[tag]; loaded {
+ 		if m.started {
+-			err = existsEndpoint.Close()
+-			if err != nil {
+-				return E.Cause(err, "close endpoint/", existsEndpoint.Type(), "[", existsEndpoint.Tag(), "]")
+-			}
+-		}
+-		existsIndex := common.Index(m.endpoints, func(it adapter.Endpoint) bool {
+-			return it == existsEndpoint
+-		})
+-		if existsIndex == -1 {
+-			panic("invalid endpoint index")
++			replacedEndpoint = existsEndpoint
+ 		}
+-		m.endpoints = append(m.endpoints[:existsIndex], m.endpoints[existsIndex+1:]...)
++		m.endpoints = wayfinderReplaced(m.endpoints, existsEndpoint, endpoint)
++	} else {
++		m.endpoints = wayfinderAppended(m.endpoints, endpoint)
+ 	}
+-	m.endpoints = append(m.endpoints, endpoint)
+ 	m.endpointByTag[tag] = endpoint
+ 	return nil
+ }
+--- a/adapter/outbound/manager.go
++++ b/adapter/outbound/manager.go
+@@ -216,19 +216,20 @@ func (m *Manager) Default() adapter.Outbound {
+ 
+ func (m *Manager) Remove(tag string) error {
+ 	m.access.Lock()
+-	defer m.access.Unlock()
+ 	outbound, found := m.outboundByTag[tag]
+ 	if !found {
++		m.access.Unlock()
+ 		return os.ErrInvalid
+ 	}
++	dependBy := m.dependByTag[tag]
++	if len(dependBy) > 0 {
++		m.access.Unlock()
++		return E.New("outbound[", tag, "] is depended by ", strings.Join(dependBy, ", "))
++	}
+ 	delete(m.outboundByTag, tag)
+-	index := common.Index(m.outbounds, func(it adapter.Outbound) bool {
+-		return it == outbound
++	m.outbounds = common.Filter(m.outbounds, func(it adapter.Outbound) bool {
++		return it != outbound
+ 	})
+-	if index == -1 {
+-		panic("invalid inbound index")
+-	}
+-	m.outbounds = append(m.outbounds[:index], m.outbounds[index+1:]...)
+ 	started := m.started
+ 	if m.defaultOutbound == outbound {
+ 		if len(m.outbounds) > 0 {
+@@ -238,22 +239,10 @@ func (m *Manager) Remove(tag string) error {
+ 			m.defaultOutbound = nil
+ 		}
+ 	}
+-	dependBy := m.dependByTag[tag]
+-	if len(dependBy) > 0 {
+-		return E.New("outbound[", tag, "] is depended by ", strings.Join(dependBy, ", "))
+-	}
+-	dependencies := outbound.Dependencies()
+-	for _, dependency := range dependencies {
+-		if len(m.dependByTag[dependency]) == 1 {
+-			delete(m.dependByTag, dependency)
+-		} else {
+-			m.dependByTag[dependency] = common.Filter(m.dependByTag[dependency], func(it string) bool {
+-				return it != tag
+-			})
+-		}
+-	}
++	m.wayfinderDropDependencies(tag, outbound.Dependencies())
++	m.access.Unlock()
+ 	if started {
+-		return common.Close(outbound)
++		m.wayfinderCloseReplaced(outbound)
+ 	}
+ 	return nil
+ }
+@@ -277,24 +266,26 @@ func (m *Manager) Create(ctx context.Context, router adapter.Router, logger log.
+ 			}
+ 		}
+ 	}
++	var replacedOutbound adapter.Outbound
+ 	m.access.Lock()
+-	defer m.access.Unlock()
++	defer func() {
++		m.access.Unlock()
++		if replacedOutbound != nil {
++			m.wayfinderCloseReplaced(replacedOutbound)
++		}
++	}()
+ 	if existsOutbound, loaded := m.outboundByTag[tag]; loaded {
+ 		if m.started {
+-			err = common.Close(existsOutbound)
+-			if err != nil {
+-				return E.Cause(err, "close outbound/", existsOutbound.Type(), "[", existsOutbound.Tag(), "]")
+-			}
++			replacedOutbound = existsOutbound
+ 		}
+-		existsIndex := common.Index(m.outbounds, func(it adapter.Outbound) bool {
+-			return it == existsOutbound
+-		})
+-		if existsIndex == -1 {
+-			panic("invalid inbound index")
++		m.outbounds = wayfinderReplaced(m.outbounds, existsOutbound, outbound)
++		m.wayfinderDropDependencies(tag, existsOutbound.Dependencies())
++		if m.defaultOutbound == existsOutbound {
++			m.defaultOutbound = outbound
+ 		}
+-		m.outbounds = append(m.outbounds[:existsIndex], m.outbounds[existsIndex+1:]...)
++	} else {
++		m.outbounds = wayfinderAppended(m.outbounds, outbound)
+ 	}
+-	m.outbounds = append(m.outbounds, outbound)
+ 	m.outboundByTag[tag] = outbound
+ 	dependencies := outbound.Dependencies()
+ 	for _, dependency := range dependencies {
+--- a/common/dialer/detour.go
++++ b/common/dialer/detour.go
+@@ -51,7 +51,10 @@ func InitializeDetour(dialer N.Dialer) error {
+ 
+ func (d *DetourDialer) Dialer() (N.Dialer, error) {
+ 	d.initOnce.Do(d.init)
+-	return d.dialer, d.initErr
++	if d.initErr != nil {
++		return nil, d.initErr
++	}
++	return d.wayfinderCurrent()
+ }
+ 
+ func (d *DetourDialer) init() {

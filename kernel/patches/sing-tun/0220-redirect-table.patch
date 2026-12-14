@@ -1,0 +1,45 @@
+auto_redirect 策略路由的表号固定,装规则之前先清掉上次没收尾留下的:标记模式下上游每次启动随机取一个表号,在优先级 1
+加「from all lookup <表号>」(IPv4 / IPv6 各一条),表里给每块网卡一条 local 127.0.0.1 / local ::1;正常停止时只删本进程
+记下的那张表。内核被强行结束(kill -9、崩溃)后规则与表留下,下次启动换一个表号,旧的再没人删,每崩溃一次多一组。改成
+从 tun 的路由表号加一往后取第一张空表或只有重定向路由的表(配置不变表号就不变;装着别的路由、被别的规则指着的表跳过),
+装新规则之前删掉优先级 1 上与此同形状、查这张表或查只有重定向路由的表的规则及表里的重定向路由;正常停止的清理不变。
+实现见 kernel/overlay/sing-tun/wayfinder_redirect_table_linux.go,回归测试见同目录 wayfinder_redirect_table_linux_test.go。
+
+--- a/redirect_route_linux.go
++++ b/redirect_route_linux.go
+@@ -4,7 +4,6 @@ package tun
+ 
+ import (
+ 	"errors"
+-	"math/rand"
+ 	"net"
+ 
+ 	"github.com/sagernet/netlink"
+@@ -18,18 +17,7 @@ import (
+ const redirectRouteRulePriority = 1
+ 
+ func (r *autoRedirect) setupRedirectRoutes() error {
+-	for {
+-		r.redirectRouteTableIndex = int(rand.Uint32())
+-		if r.redirectRouteTableIndex == r.tunOptions.IPRoute2TableIndex {
+-			continue
+-		}
+-		routeList, fErr := netlink.RouteListFiltered(netlink.FAMILY_ALL,
+-			&netlink.Route{Table: r.redirectRouteTableIndex},
+-			netlink.RT_FILTER_TABLE)
+-		if len(routeList) == 0 || fErr != nil {
+-			break
+-		}
+-	}
++	r.redirectRouteTableIndex = r.wayfinderRedirectRouteTable()
+ 	err := r.interfaceFinder.Update()
+ 	if err != nil {
+ 		return E.Cause(err, "update interfaces")
+@@ -39,6 +27,7 @@ func (r *autoRedirect) setupRedirectRout
+ 	defer r.redirectRouteAccess.Unlock()
+ 	r.redirectRoutesActive = false
+ 	r.cleanupRedirectRoutesLocked()
++	r.wayfinderSweepRedirectRoutesLocked()
+ 	defer func() {
+ 		if err != nil {
+ 			r.cleanupRedirectRoutesLocked()

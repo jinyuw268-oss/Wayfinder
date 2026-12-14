@@ -1,0 +1,256 @@
+#!/bin/sh /etc/rc.common
+# Wayfinder（寻路）面板的 procd 服务脚本(服务名 wayfinder),由安装器装到 /etc/init.d/wayfinder。
+# 参数取自 uci 配置 /etc/config/wayfinder 的 main 段:enabled、port、data_mount、mount_wait、log_level;
+# 同一段的 firewall_device 由本脚本维护(见 wf_firewall_sync)。
+#
+# START=95 晚于挂载 fstab 的 init(block-mount 的 /etc/init.d/fstab 为 START=11)。配置了 data_mount 时,
+# 启动前先确认它已挂上(没挂上就调用一次 block mount,再在 mount_wait 秒内轮询),并确认数据目录的真实路径
+# 就在这个挂载上;否则记日志并放弃启动,不把数据写到别的分区。
+# 每次启动还会按设置里的 tun 网卡名把它登记进防火墙的 lan 区域(wf_firewall_sync),并按系统时区给面板设 TZ
+# (wf_zonename);系统设置(/etc/config/system)有变化时 procd 调用 reload,时区变了就换一个进程。
+# 内核进程由面板管理;停止时等面板与内核都退出,restart 因此一定换一个新进程。
+
+START=95
+STOP=10
+USE_PROCD=1
+
+WF_HOME=/opt/wayfinder
+WF_BIN="$WF_HOME/bin"
+WF_PROG="$WF_BIN/wayfinder"
+WF_DATA="$WF_HOME/data"
+WF_RUN=/var/run/wayfinder
+# 透明代理的 tun 网卡缺省名(与面板设置 tproxy.tun.interfaceName 的出厂值相同)
+WF_TUN_DEFAULT=wayfinder0
+
+wf_log() {
+	logger -t wayfinder -p daemon.notice -- "$*"
+}
+
+wf_err() {
+	logger -t wayfinder -p daemon.err -- "$*"
+	echo "wayfinder: $*" >&2
+}
+
+# 打印绝对路径 $1 所在的挂载点(/proc/mounts 里是它自身或其上级目录的最长挂载点)。
+wf_mount_point() {
+	awk -v p="$1" '
+		function unesc(s) { gsub(/\\040/, " ", s); gsub(/\\011/, "\t", s); gsub(/\\134/, "\\", s); return s }
+		{
+			m = unesc($2)
+			if (m == "/" || p == m || index(p, m "/") == 1)
+				if (length(m) > length(best)) best = m
+		}
+		END { if (best != "") print best }' /proc/mounts
+}
+
+# 等 $1 成为挂载点,最多 $2 秒;没挂上时先调用一次 block mount。
+wf_wait_mount() {
+	local mnt="$1" wait="$2" i=0
+	[ "$(wf_mount_point "$mnt")" = "$mnt" ] && return 0
+	[ -x /sbin/block ] && /sbin/block mount >/dev/null 2>&1
+	while [ "$(wf_mount_point "$mnt")" != "$mnt" ]; do
+		[ "$i" -ge "$wait" ] && return 1
+		sleep 1
+		i=$((i + 1))
+	done
+	return 0
+}
+
+# 列出面板与内核进程:可执行文件位于 /opt/wayfinder/bin/ 下(含已被替换的 "(deleted)"),
+# 或由 sh / ash / bash 运行的脚本本身位于其中。
+wf_pids() {
+	local d exe a0 a1
+	for d in /proc/[0-9]*; do
+		exe="$(readlink "$d/exe" 2>/dev/null)" || continue
+		case "$exe" in
+		"$WF_BIN"/*) echo "${d#/proc/}"; continue ;;
+		*/busybox | */sh | */ash | */bash) ;;
+		*) continue ;;
+		esac
+		a0="" a1=""
+		{ read -r a0; read -r a1; } <<-EOF
+		$(tr '\000' '\n' <"$d/cmdline" 2>/dev/null)
+		EOF
+		case "${a0##*/}" in sh | ash | bash) ;; *) continue ;; esac
+		case "$a1" in "$WF_BIN"/*) echo "${d#/proc/}" ;; esac
+	done
+}
+
+# 打印 tun 网卡名:设置文件 $1 里的 tproxy.tun.interfaceName;读不到,或不像网卡名(1–15 字节,只有字母、数字与
+# . _ -)时用缺省名。
+wf_tun_name() {
+	local n=""
+	[ -f "$1" ] && n="$(jsonfilter -i "$1" -e '@.tproxy.tun.interfaceName' 2>/dev/null)"
+	case "$n" in
+	'' | *[!A-Za-z0-9._-]*) n="$WF_TUN_DEFAULT" ;;
+	esac
+	[ "${#n}" -le 15 ] || n="$WF_TUN_DEFAULT"
+	echo "$n"
+}
+
+# 打印名为 lan 的防火墙区域的 uci 写法(@zone[N]),没有时返回非零。
+wf_lan_zone() {
+	local i=0
+	while uci -q get "firewall.@zone[$i]" >/dev/null; do
+		if [ "$(uci -q get "firewall.@zone[$i].name")" = lan ]; then
+			echo "@zone[$i]"
+			return 0
+		fi
+		i=$((i + 1))
+	done
+	return 1
+}
+
+# 把 tun 网卡 $1 登记进防火墙的 lan 区域(区域的 list device)。纯 tun(设置为 tun,或 auto_redirect 降级后)时
+# 没有内核插进 fw4 的放行规则,tun 网卡不在任何区域,局域网经它转发的流量会被 fw4 缺省的 forward REJECT 拒绝;
+# auto_redirect 下内核自己在 fw4 的链里插放行规则,登记着也不冲突。面板本身不写任何防火墙规则。
+# wayfinder.main.firewall_device 记下本服务加进区域的网卡名:网卡名变了就删掉原来登记的;区域里原本就有这个名字
+# (用户自己加的)时不记,卸载时也不删(卸载由 install.sh 的 firewall_unregister 处理)。
+# 区域配置有变化才 reload 防火墙。firewall 或 wayfinder 的 uci 配置里有别人暂存而未提交的改动(uci changes 列得出)
+# 时这次不改:uci commit 会把它们一起提交(换暂存目录也一样,uci 总会读 /tmp/.uci 里的改动)。
+wf_firewall_sync() {
+	local dev="$1" z devs old rec changed=0
+	if [ -n "$(uci -q changes firewall)$(uci -q changes wayfinder)" ]; then
+		wf_log "防火墙或 wayfinder 的 uci 配置有暂存未提交的改动（uci changes），这次没有登记 tun 网卡 $dev"
+		return 0
+	fi
+	old="$(uci -q get wayfinder.main.firewall_device)"
+	rec="$old"
+	if ! z="$(wf_lan_zone)"; then
+		wf_log "防火墙里没有名为 lan 的区域，tun 网卡 $dev 没有登记（纯 tun 时局域网经它转发会被拒绝）"
+		return 0
+	fi
+	devs=" $(uci -q get "firewall.$z.device") "
+	if [ -n "$rec" ] && [ "$rec" != "$dev" ]; then
+		case "$devs" in
+		*" $rec "*)
+			uci -q del_list "firewall.$z.device=$rec" && changed=1
+			wf_log "tun 网卡改为 ${dev}，从防火墙的 lan 区域删掉原来登记的 $rec"
+			;;
+		esac
+		rec=""
+	fi
+	case "$devs" in
+	*" $dev "*) ;;
+	*) uci -q add_list "firewall.$z.device=$dev" && changed=1 && rec="$dev" ;;
+	esac
+	if [ "$changed" = 1 ] && ! uci -q commit firewall; then
+		uci -q revert firewall
+		wf_err "写防火墙配置失败，tun 网卡 $dev 没有登记进 lan 区域"
+		return 1
+	fi
+	if [ "$rec" != "$old" ]; then
+		if [ -n "$rec" ]; then
+			uci -q set "wayfinder.main.firewall_device=$rec"
+		else
+			uci -q delete wayfinder.main.firewall_device
+		fi
+		uci -q commit wayfinder
+	fi
+	[ "$changed" = 1 ] || return 0
+	wf_log "已把 tun 网卡 $dev 登记进防火墙的 lan 区域，重新加载防火墙"
+	[ ! -x /etc/init.d/firewall ] || /etc/init.d/firewall reload >/dev/null 2>&1
+}
+
+# 打印系统时区的 IANA 名:uci 的 system.@system[0].zonename(LuCI 写入时以空格代替下划线,如 America/New York)。
+# Go 只认 TZ 里的 IANA 名(面板内嵌了时区数据),不认 /etc/TZ 里 CST-8 这类 POSIX 写法;取不到或不像 IANA 名时
+# 不输出,面板按 UTC 运行。
+wf_zonename() {
+	local z
+	z="$(uci -q get 'system.@system[0].zonename' | tr ' ' '_')"
+	case "$z" in
+	'' | /* | *..* | *[!A-Za-z0-9/_+-]*) return 0 ;;
+	esac
+	echo "$z"
+}
+
+start_service() {
+	local enabled port data_mount mount_wait log_level data_real mp tz
+	config_load wayfinder
+	config_get enabled main enabled 1
+	config_get port main port 2026
+	config_get data_mount main data_mount
+	config_get mount_wait main mount_wait 60
+	config_get log_level main log_level info
+	if [ "$enabled" != 1 ]; then
+		wf_log "wayfinder.main.enabled 不是 1，不启动"
+		return 0
+	fi
+	case "$port" in
+	'' | *[!0-9]*) wf_err "端口无效：$port"; return 1 ;;
+	esac
+	if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+		wf_err "端口无效：$port"
+		return 1
+	fi
+	case "$mount_wait" in '' | *[!0-9]*) mount_wait=60 ;; esac
+	case "$log_level" in debug | info | warn | error) ;; *) log_level=info ;; esac
+	if [ ! -x "$WF_PROG" ]; then
+		wf_err "找不到 $WF_PROG"
+		return 1
+	fi
+	if [ -n "$data_mount" ]; then
+		[ "$data_mount" = / ] || data_mount="${data_mount%/}"
+		if ! wf_wait_mount "$data_mount" "$mount_wait"; then
+			wf_err "数据盘 $data_mount 在 $mount_wait 秒内没有挂上，放弃启动（不把数据写到别的分区）"
+			return 1
+		fi
+	fi
+	data_real="$(readlink -f "$WF_DATA")"
+	[ -n "$data_real" ] || data_real="$WF_DATA"
+	if [ -n "$data_mount" ]; then
+		mp="$(wf_mount_point "$data_real")"
+		if [ "$mp" != "$data_mount" ]; then
+			wf_err "数据目录 $data_real 不在数据盘 $data_mount 上（实际挂载点 ${mp}），放弃启动"
+			return 1
+		fi
+	fi
+	if ! mkdir -p "$data_real" "$WF_RUN"; then
+		wf_err "无法创建 $data_real 或 $WF_RUN"
+		return 1
+	fi
+	# 登记失败只影响纯 tun 时的局域网转发,照常启动面板
+	wf_firewall_sync "$(wf_tun_name "$data_real/settings.json")"
+	tz="$(wf_zonename)"
+	procd_open_instance
+	procd_set_param command "$WF_PROG" serve --listen ":$port" --data "$WF_DATA" --run "$WF_RUN" --kernel-bin "$WF_BIN/kernel"
+	# procd_set_param env 写两次时后一次覆盖前一次,TZ 与 WAYFINDER_LOG 写在同一条里
+	if [ -n "$tz" ]; then
+		procd_set_param env WAYFINDER_LOG="$log_level" TZ="$tz"
+	else
+		procd_set_param env WAYFINDER_LOG="$log_level"
+	fi
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 10
+	# procd 把标准输出记为 daemon.info、标准错误记为 daemon.err;面板把 debug 与 info 写标准输出,warn 与 error 写标准错误
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+# procd 只发信号不等待:这里等面板与内核都退出(最多约 14 秒,关机时 procd 给 stop 15 秒)。
+# 8 秒后对剩下的进程发 TERM,12 秒后发 KILL。
+service_stopped() {
+	local i=0 pids
+	while :; do
+		pids="$(wf_pids)"
+		[ -n "$pids" ] || return 0
+		# shellcheck disable=SC2086 # PID 列表只含数字,按空白拆开传给 kill
+		case "$i" in
+		8) kill -TERM $pids 2>/dev/null ;;
+		12) kill -KILL $pids 2>/dev/null ;;
+		14)
+			wf_err "进程 $(printf '%s ' $pids)没有退出"
+			return 1
+			;;
+		esac
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+# 改了 /etc/config/wayfinder(如 LuCI 保存并应用了新端口)或系统设置后由 procd 调用 reload:启动参数或环境
+# (端口、日志级别、时区)变了才换一个进程,没变时面板照常运行。
+service_triggers() {
+	procd_add_reload_trigger wayfinder system
+}

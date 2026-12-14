@@ -1,0 +1,100 @@
+probe_queue:内核管理接口的单节点与组测速经测速协调器排队(priority、since 参数,组测速 timeout 为每个成员的超时),
+测速失败的应答带原始报错与状态码。实现见 kernel/overlay/sing-box/experimental/clashapi/wayfinder_probe_queue.go。
+
+--- a/experimental/clashapi/api_meta_group.go
++++ b/experimental/clashapi/api_meta_group.go
+@@ -1,14 +1,13 @@
+ package clashapi
+ 
+ import (
+-	"context"
+ 	"net/http"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+-	"github.com/sagernet/sing-box/protocol/group"
++	"github.com/sagernet/sing-box/common/urltest"
+ 	"github.com/sagernet/sing/common"
+ 	"github.com/sagernet/sing/common/json/badjson"
+ 
+@@ -74,21 +73,9 @@ func getGroupDelay(server *Server) func(w http.ResponseWriter, r *http.Request)
+ 			render.JSON(w, r, ErrBadRequest)
+ 			return
+ 		}
++		var expected urltest.StatusSet
+ 
+-		ctx, cancel := context.WithTimeout(r.Context(), time.Millisecond*time.Duration(timeout))
+-		defer cancel()
+-
+-		var result map[string]uint16
+-		if urlTestGroup, isURLTestGroup := outboundGroup.(adapter.URLTestGroup); isURLTestGroup {
+-			result, err = urlTestGroup.URLTest(ctx)
+-		} else {
+-			outbounds := common.FilterNotNil(common.Map(outboundGroup.All(), func(it string) adapter.Outbound {
+-				itOutbound, _ := server.outbound.Outbound(it)
+-				return itOutbound
+-			}))
+-			result = group.URLTestOutbounds(ctx, server.outbound, server.urlTestHistory, server.logger, outbounds, url, 0, true)
+-		}
+-
++		result, err := wayfinderProbeGroup(server, w, r, outboundGroup, url, expected, time.Millisecond*time.Duration(timeout))
+ 		if err != nil {
+ 			render.Status(r, http.StatusGatewayTimeout)
+ 			render.JSON(w, r, newError(err.Error()))
+--- a/experimental/clashapi/proxies.go
++++ b/experimental/clashapi/proxies.go
+@@ -221,22 +221,12 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request)
+ 			render.JSON(w, r, ErrBadRequest)
+ 			return
+ 		}
++		var expected urltest.StatusSet
+ 
+ 		proxy := r.Context().Value(CtxKeyProxy).(adapter.Outbound)
+-		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*time.Duration(timeout))
+-		defer cancel()
+-
+-		delay, err := urltest.URLTest(ctx, url, proxy)
+-		defer func() {
+-			realTag := group.RealTag(server.outbound, proxy)
+-			if err != nil {
+-				server.urlTestHistory.DeleteURLTestHistory(realTag)
+-			} else {
+-				server.urlTestHistory.StoreURLTestHistory(realTag, &adapter.URLTestHistory{
+-					Time:  time.Now(),
+-					Delay: delay,
+-				})
+-			}
++		realTag := group.RealTag(server.outbound, proxy)
++		result, probed := wayfinderProbeProxy(server, r, proxy, realTag, url, expected, time.Millisecond*time.Duration(timeout))
++		if probed {
+ 			for _, detour := range server.outbound.Outbounds() {
+ 				urlTestGroup, isURLTestGroup := detour.(adapter.URLTestGroup)
+ 				if !isURLTestGroup {
+@@ -247,22 +237,15 @@ func getProxyDelay(server *Server) func(w http.ResponseWriter, r *http.Request)
+ 				}
+ 				urlTestGroup.PerformUpdateCheck()
+ 			}
+-		}()
+-
+-		if ctx.Err() != nil {
+-			render.Status(r, http.StatusGatewayTimeout)
+-			render.JSON(w, r, ErrRequestTimeout)
+-			return
+ 		}
+ 
+-		if err != nil || delay == 0 {
+-			render.Status(r, http.StatusServiceUnavailable)
+-			render.JSON(w, r, newError("An error occurred in the delay test"))
++		if result.Err != nil {
++			wayfinderRenderProbeFailure(w, r, result)
+ 			return
+ 		}
+ 
+ 		render.JSON(w, r, render.M{
+-			"delay": delay,
++			"delay": result.Delay,
+ 		})
+ 	}
+ }

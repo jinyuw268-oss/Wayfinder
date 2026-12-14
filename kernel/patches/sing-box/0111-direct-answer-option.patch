@@ -1,0 +1,13 @@
+直连应答放行(direct_answer)选项:tun 入站新增 "direct_answer": {"servers": [...], "state_path": "...", "key": "..."},
+类型定义见 kernel/overlay/sing-box/option/wayfinder_direct_answer.go;不写时行为与上游相同。
+
+--- a/option/tun.go
++++ b/option/tun.go
+@@ -51,6 +51,7 @@ type TunInboundOptions struct {
+ 	UDPNATMax                     uint32                           `json:"udp_nat_max,omitempty"`
+ 	Stack                         string                           `json:"stack,omitempty" enum:"system,gvisor,mixed"`
+ 	Platform                      *TunPlatformOptions              `json:"platform,omitempty"`
++	DirectAnswer                  *TunDirectAnswerOptions          `json:"direct_answer,omitempty"`
+ 	InboundOptions
+ 
+ 	// Deprecated: removed

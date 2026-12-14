@@ -1,0 +1,29 @@
+来源强制进内核的规则:tun 选项新增 ForceMACAddress 与 ForceSourceAddress。
+排除链最前面,来源网卡地址或来源地址命中就进入内核,不再被放行位和目的地排除放走。
+没命中的包,后面的规则与不写这两个字段时逐条相同。两个字段都空时不增加规则。
+实现见 kernel/overlay/sing-tun/wayfinder_force_source_linux.go,
+回归测试见 wayfinder_force_source_linux_test.go。
+
+--- a/tun.go
++++ b/tun.go
+@@ -105,6 +105,8 @@
+ 	ExcludePackage                        []string
+ 	IncludeMACAddress                     []net.HardwareAddr
+ 	ExcludeMACAddress                     []net.HardwareAddr
++	ForceMACAddress                       []net.HardwareAddr
++	ForceSourceAddress                    []netip.Prefix
+ 	InterfaceFinder                       control.InterfaceFinder
+ 	InterfaceMonitor                      DefaultInterfaceMonitor
+ 	FileDescriptor                        int
+--- a/redirect_nftables_rules.go
++++ b/redirect_nftables_rules.go
+@@ -132,6 +132,9 @@
+ }
+ 
+ func (r *autoRedirect) nftablesCreateExcludeRules(nft *nftables.Conn, table *nftables.Table, chain *nftables.Chain) error {
++	if err := r.wayfinderForceEnter(nft, table, chain); err != nil {
++		return err
++	}
+ 	r.wayfinderPassMarkExclude(nft, table, chain)
+ 	if r.tunOptions.AutoRedirectMarkMode && chain.Hooknum == nftables.ChainHookOutput && chain.Type != nftables.ChainTypeFilter && chain.Name != "output_prematch" {
+ 		if chain.Type == nftables.ChainTypeRoute {

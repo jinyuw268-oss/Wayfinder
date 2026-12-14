@@ -1,0 +1,172 @@
+内核对外自称 wayfinder-kernel:version 子命令的首行(wayfinder-kernel version <版本串>,其余各行照上游)、根命令名与
+version 的简介、启动日志(run 起内核时为 wayfinder-kernel started,tools 子命令预启动时为 pre-started)、Clash API
+GET /version 的 version 字段(premium、meta 照上游)、ssm-api GET /server/v1 的 server 字段、向 Cloudflare Origin CA
+申请证书时的 User-Agent,以及命令行里提示用户运行的命令(wayfinder-kernel run、wayfinder-kernel api …)与
+api tailscale ssh 的说明。关闭超时的报错顺带改正语法(did not closed → did not close)。模块与包路径、版本号、上游的
+版权与许可声明不变;说上游历史版本、文档、规则集格式与上游桌面客户端的文字,以及 nftables 表名、套接字名等内部标识
+照上游。回归测试见 kernel/overlay/sing-box/ 下各目录(根目录、cmd/sing-box、experimental/clashapi、service/ssmapi、
+service/origin_ca)的 wayfinder_kernel_name*_test.go。
+--- a/box.go
++++ b/box.go
+@@ -504,7 +504,7 @@ func (s *Box) PreStart() error {
+ 		s.Close()
+ 		return err
+ 	}
+-	s.logger.Info("sing-box pre-started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
++	s.logger.Info("wayfinder-kernel pre-started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
+ 	return nil
+ }
+ 
+@@ -523,7 +523,7 @@ func (s *Box) Start() error {
+ 		s.Close()
+ 		return err
+ 	}
+-	s.logger.Info("sing-box started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
++	s.logger.Info("wayfinder-kernel started (", F.Seconds(time.Since(s.createdAt).Seconds()), "s)")
+ 	return nil
+ }
+ 
+--- a/cmd/sing-box/cmd.go
++++ b/cmd/sing-box/cmd.go
+@@ -26,7 +26,7 @@ var (
+ )
+ 
+ var mainCommand = &cobra.Command{
+-	Use:              "sing-box",
++	Use:              "wayfinder-kernel",
+ 	PersistentPreRun: preRun,
+ }
+ 
+--- a/cmd/sing-box/cmd_api_openconnect_auth.go
++++ b/cmd/sing-box/cmd_api_openconnect_auth.go
+@@ -29,7 +29,7 @@ var commandAPIOpenConnectAuth = &cobra.C
+ 	RunE: func(cmd *cobra.Command, args []string) error {
+ 		err := runAPIOpenConnectAuth()
+ 		if errors.Is(err, errAuthInterrupted) {
+-			writeAuthLine(`interrupted; the challenge is still pending — run "sing-box api openconnect auth" again, or "sing-box api openconnect cancel" to restart authentication`)
++			writeAuthLine(`interrupted; the challenge is still pending — run "wayfinder-kernel api openconnect auth" again, or "wayfinder-kernel api openconnect cancel" to restart authentication`)
+ 			os.Exit(130)
+ 		}
+ 		return wrapAuthError("openconnect", err)
+--- a/cmd/sing-box/cmd_api_openconnect_status.go
++++ b/cmd/sing-box/cmd_api_openconnect_status.go
+@@ -88,6 +88,6 @@ func writeOpenConnectStatusBlock(endpoin
+ 	block.flush()
+ 	if challenge != nil {
+ 		writeStderrLine("")
+-		writeStderrLine(`run "sing-box api openconnect auth" to answer`)
++		writeStderrLine(`run "wayfinder-kernel api openconnect auth" to answer`)
+ 	}
+ }
+--- a/cmd/sing-box/cmd_api_openvpn_auth.go
++++ b/cmd/sing-box/cmd_api_openvpn_auth.go
+@@ -26,7 +26,7 @@ var commandAPIOpenVPNAuth = &cobra.Comma
+ 	RunE: func(cmd *cobra.Command, args []string) error {
+ 		err := runAPIOpenVPNAuth()
+ 		if errors.Is(err, errAuthInterrupted) {
+-			writeAuthLine(`interrupted; the challenge is still pending — run "sing-box api openvpn auth" again, or "sing-box api openvpn cancel" to stop the client`)
++			writeAuthLine(`interrupted; the challenge is still pending — run "wayfinder-kernel api openvpn auth" again, or "wayfinder-kernel api openvpn cancel" to stop the client`)
+ 			os.Exit(130)
+ 		}
+ 		return wrapAuthError("openvpn", err)
+--- a/cmd/sing-box/cmd_api_openvpn_status.go
++++ b/cmd/sing-box/cmd_api_openvpn_status.go
+@@ -94,6 +94,6 @@ func writeOpenVPNStatusBlock(endpointSta
+ 	block.flush()
+ 	if challenge != nil {
+ 		writeStderrLine("")
+-		writeStderrLine(`run "sing-box api openvpn auth" to continue`)
++		writeStderrLine(`run "wayfinder-kernel api openvpn auth" to continue`)
+ 	}
+ }
+--- a/cmd/sing-box/cmd_api_tailscale_ssh.go
++++ b/cmd/sing-box/cmd_api_tailscale_ssh.go
+@@ -16,7 +16,7 @@ var commandAPITailscaleSSH = &cobra.Comm
+ 	Long: "SSH into a Tailscale peer.\n\n" +
+ 		"The local ssh binary is executed against the Tailscale address of the peer, so the machine running " +
+ 		"this command must be able to route Tailscale addresses into the Tailscale endpoint itself, " +
+-		"usually by running behind a sing-box instance with a tun inbound.\n\n" +
++		"usually by running behind a wayfinder-kernel instance with a tun inbound.\n\n" +
+ 		"The user defaults to the current user, and Tailscale SSH authentication is not available: " +
+ 		"the peer is reached as an ordinary SSH server.",
+ 	Args: cobra.ExactArgs(1),
+--- a/cmd/sing-box/cmd_run.go
++++ b/cmd/sing-box/cmd_run.go
+@@ -209,7 +209,7 @@ func run() error {
+ 			closed()
+ 			if osSignal != syscall.SIGHUP {
+ 				if err != nil {
+-					log.Error(E.Cause(err, "sing-box did not closed properly"))
++					log.Error(E.Cause(err, "wayfinder-kernel did not close properly"))
+ 				}
+ 				return nil
+ 			}
+@@ -229,5 +229,5 @@ func closeMonitor(ctx context.Context) {
+ 		return
+ 	default:
+ 	}
+-	log.Fatal("sing-box did not close!")
++	log.Fatal("wayfinder-kernel did not close!")
+ }
+--- a/cmd/sing-box/cmd_version.go
++++ b/cmd/sing-box/cmd_version.go
+@@ -12,7 +12,7 @@ import (
+ 
+ var commandVersion = &cobra.Command{
+ 	Use:   "version",
+-	Short: "Print current version of sing-box",
++	Short: "Print current version of wayfinder-kernel",
+ 	Run:   printVersion,
+ 	Args:  cobra.NoArgs,
+ }
+@@ -29,7 +29,7 @@ func printVersion(cmd *cobra.Command, ar
+ 		os.Stdout.WriteString(C.Version + "\n")
+ 		return
+ 	}
+-	version := "sing-box version " + C.Version + "\n\n"
++	version := "wayfinder-kernel version " + C.Version + "\n\n"
+ 	version += "Environment: " + runtime.Version() + " " + runtime.GOOS + "/" + runtime.GOARCH + "\n"
+ 
+ 	var tags string
+--- a/common/netns/manager_linux.go
++++ b/common/netns/manager_linux.go
+@@ -91,7 +91,7 @@ func (m *Manager) Start(stage adapter.St
+ 
+ func (m *Manager) startNamespace(namespace option.NetworkNamespace) error {
+ 	if len(m.holderArgs) == 0 {
+-		return E.New("unshare network namespace is only supported in `sing-box run`")
++		return E.New("unshare network namespace is only supported in `wayfinder-kernel run`")
+ 	}
+ 	created, err := m.startHolder(namespace.UnshareOptions.PidFile)
+ 	if err != nil {
+--- a/experimental/clashapi/server.go
++++ b/experimental/clashapi/server.go
+@@ -366,5 +366,5 @@ func getLogs(ctx context.Context, logFac
+ }
+ 
+ func version(w http.ResponseWriter, r *http.Request) {
+-	render.JSON(w, r, render.M{"version": "sing-box " + C.Version, "premium": true, "meta": true})
++	render.JSON(w, r, render.M{"version": "wayfinder-kernel " + C.Version, "premium": true, "meta": true})
+ }
+--- a/service/origin_ca/service.go
++++ b/service/origin_ca/service.go
+@@ -374,7 +374,7 @@ func (s *Service) requestCertificate(ctx
+ 	}
+ 	request.Header.Set("Accept", "application/json")
+ 	request.Header.Set("Content-Type", "application/json")
+-	request.Header.Set("User-Agent", "sing-box/"+C.Version)
++	request.Header.Set("User-Agent", "wayfinder-kernel/"+C.Version)
+ 	if s.apiToken != "" {
+ 		request.Header.Set("Authorization", "Bearer "+s.apiToken)
+ 	} else {
+--- a/service/ssmapi/api.go
++++ b/service/ssmapi/api.go
+@@ -45,7 +45,7 @@ func (s *APIServer) Route(r chi.Router)
+ 
+ func (s *APIServer) getServerInfo(writer http.ResponseWriter, request *http.Request) {
+ 	render.JSON(writer, request, render.M{
+-		"server":     "sing-box " + C.Version,
++		"server":     "wayfinder-kernel " + C.Version,
+ 		"apiVersion": "v1",
+ 	})
+ }

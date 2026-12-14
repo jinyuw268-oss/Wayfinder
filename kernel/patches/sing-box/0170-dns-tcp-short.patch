@@ -1,0 +1,112 @@
+TCP DNS 每次查询单独建连:上游 TCP 传输经复用探测后让查询共用一条连接;直连侧服务器或途中的 NAT 会悄悄丢掉
+空闲约 30 秒的连接,之后经这条连接发出的查询收不到应答,要等到超时才失败。
+现在 Exchange 与 ExchangeAsync 每次查询都经原来的拨号器(detour)向原服务器地址新建一条 TCP 连接,读到应答、
+出错或查询的 context 结束即关;应答原样交回、ID 是查询的 ID,context 结束时返回 context 的错误;ExchangeAsync
+在后台查询、回调只调一次。Close 与 Reset 已没有要放掉的连接。
+
+--- a/dns/transport/tcp.go
++++ b/dns/transport/tcp.go
+@@ -30,9 +30,8 @@ func RegisterTCP(registry *dns.TransportRegistry) {
+ 
+ type TCPTransport struct {
+ 	dns.TransportAdapter
+-	dialer      N.Dialer
+-	serverAddr  M.Socksaddr
+-	multiplexer *queryMultiplexer
++	dialer     N.Dialer
++	serverAddr M.Socksaddr
+ }
+ 
+ func NewTCP(ctx context.Context, logger log.ContextLogger, tag string, options option.RemoteDNSServerOptions) (adapter.DNSTransport, error) {
+@@ -51,29 +50,11 @@ func NewTCP(ctx context.Context, logger log.ContextLogger, tag string, options o
+ }
+ 
+ func NewTCPRaw(adapter dns.TransportAdapter, dialer N.Dialer, serverAddr M.Socksaddr) *TCPTransport {
+-	t := &TCPTransport{
++	return &TCPTransport{
+ 		TransportAdapter: adapter,
+ 		dialer:           dialer,
+ 		serverAddr:       serverAddr,
+ 	}
+-	t.multiplexer = newQueryMultiplexer(queryMultiplexerOptions{
+-		dial: func(ctx context.Context) (net.Conn, error) {
+-			conn, err := t.dialer.DialContext(ctx, N.NetworkTCP, t.serverAddr)
+-			if err != nil {
+-				return nil, E.Cause(err, "dial TCP connection")
+-			}
+-			return conn, nil
+-		},
+-		write: func(conn net.Conn, message *mDNS.Msg, queryId uint16) error {
+-			return WriteMessage(conn, queryId, message)
+-		},
+-		readNext: func(conn net.Conn) (*mDNS.Msg, error) {
+-			return ReadMessage(conn)
+-		},
+-		retryReadError: true,
+-		probeReuse:     true,
+-	})
+-	return t
+ }
+ 
+ func (t *TCPTransport) Start(stage adapter.StartStage) error {
+@@ -83,20 +64,56 @@ func (t *TCPTransport) Start(stage adapter.StartStage) error {
+ 	return dialer.InitializeDetour(t.dialer)
+ }
+ 
++// Close has nothing to release: no connection outlives the query that opened it.
+ func (t *TCPTransport) Close() error {
+-	return t.multiplexer.Close()
++	return nil
+ }
+ 
++// Reset has nothing to drop: every query already uses a fresh connection.
+ func (t *TCPTransport) Reset() {
+-	t.multiplexer.Reset()
+ }
+ 
++// Exchange sends the query over a TCP connection of its own and closes that connection as soon as
++// the answer is read, the query fails or ctx ends. No connection is kept for later queries: a kept
++// connection that the server or a middlebox dropped while it sat idle (direct DNS servers commonly
++// do so after about 30 seconds) swallows the next query, which then only fails once its timeout
++// runs out.
+ func (t *TCPTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+-	return t.multiplexer.Exchange(ctx, message)
++	conn, err := t.dialer.DialContext(ctx, N.NetworkTCP, t.serverAddr)
++	if err != nil {
++		return nil, E.Cause(err, "dial TCP connection")
++	}
++	defer conn.Close()
++	stop := context.AfterFunc(ctx, func() {
++		conn.Close()
++	})
++	defer stop()
++	err = WriteMessage(conn, message.Id, message)
++	if err != nil {
++		return nil, queryError(ctx, E.Cause(err, "write request"))
++	}
++	response, err := ReadMessage(conn)
++	if err != nil {
++		return nil, queryError(ctx, E.Cause(err, "read response"))
++	}
++	response.Id = message.Id
++	return response, nil
+ }
+ 
++// ExchangeAsync runs Exchange in the background and hands its result to callback.
+ func (t *TCPTransport) ExchangeAsync(ctx context.Context, message *mDNS.Msg, callback func(response *mDNS.Msg, err error)) {
+-	t.multiplexer.ExchangeAsync(ctx, message, callback)
++	go func() {
++		callback(t.Exchange(ctx, message))
++	}()
++}
++
++// queryError reports that ctx ended (cancelled or past its deadline) in place of the I/O error that
++// closing the connection for it caused.
++func queryError(ctx context.Context, err error) error {
++	if ctxErr := ctx.Err(); ctxErr != nil {
++		return ctxErr
++	}
++	return err
+ }
+ 
+ func setConnDeadline(ctx context.Context, conn net.Conn, needClose bool) func() {

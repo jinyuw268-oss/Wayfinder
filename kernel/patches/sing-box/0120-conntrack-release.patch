@@ -1,0 +1,50 @@
+连接跟踪清理:一条连接首包进 tun 后连接跟踪记下 tun 输入标记,之后的包都按标记进 tun、不看当前名单,UDP 保活的
+永不过期,名单换了、内核重启了、面板里关了也会回来。tun 入站在装 auto_redirect 规则之前删掉带输入标记的记录;经内核
+管理接口关闭一条 tun 连接时先按原方向五元组(目标取 FakeIP 找回之前 / 路由改写之前的地址)删它的记录再关,关全部连接
+时删掉各 tun 入站带输入标记的全部记录。
+实现见 kernel/overlay/sing-box/common/wfconntrack/、protocol/tun/wayfinder_conntrack_release.go 与
+experimental/clashapi/wayfinder_conntrack_release.go,回归测试在同目录的 _test.go。
+
+--- a/experimental/clashapi/connections.go
++++ b/experimental/clashapi/connections.go
+@@ -25,7 +25,7 @@ func connectionRouter(ctx context.Context, network adapter.NetworkManager, traff
+ 	r := chi.NewRouter()
+ 	r.Get("/", getConnections(ctx, trafficManager))
+ 	r.Delete("/", closeAllConnections(ctx, network, trafficManager))
+-	r.Delete("/{id}", closeConnection(trafficManager))
++	r.Delete("/{id}", closeConnection(ctx, trafficManager))
+ 	return r
+ }
+ 
+@@ -159,11 +159,12 @@ func getConnections(ctx context.Context, trafficManager *trafficcontrol.Manager)
+ 	}
+ }
+ 
+-func closeConnection(trafficManager *trafficcontrol.Manager) func(w http.ResponseWriter, r *http.Request) {
++func closeConnection(ctx context.Context, trafficManager *trafficcontrol.Manager) func(w http.ResponseWriter, r *http.Request) {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		id := uuid.FromStringOrNil(chi.URLParam(r, "id"))
+ 		targetConnection := trafficManager.Connection(id)
+ 		if targetConnection != nil {
++			wayfinderReleaseConnection(ctx, targetConnection.Metadata().Metadata)
+ 			targetConnection.Close()
+ 		}
+ 		render.NoContent(w, r)
+@@ -172,6 +173,7 @@ func closeConnection(trafficManager *trafficcontrol.Manager) func(w http.Respons
+ 
+ func closeAllConnections(ctx context.Context, network adapter.NetworkManager, trafficManager *trafficcontrol.Manager) func(w http.ResponseWriter, r *http.Request) {
+ 	return func(w http.ResponseWriter, r *http.Request) {
++		wayfinderReleaseAllConnections(ctx)
+ 		trafficManager.CloseAllConnections()
+ 		network.ResetNetwork(ctx)
+ 		render.NoContent(w, r)
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -470,6 +470,7 @@ func (t *Inbound) Start(stage adapter.StartStage) error {
+ 		t.tunStack = tunStack
+ 		t.logger.Info("started at ", t.tunOptions.Name)
+ 	case adapter.StartStatePostStart:
++		t.wayfinderReleaseTunConntrack()
+ 		monitor := taskmonitor.New(t.logger, C.StartTimeout)
+ 		monitor.Start("starting tun stack")
+ 		err := t.tunStack.Start()

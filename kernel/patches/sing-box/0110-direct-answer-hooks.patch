@@ -1,0 +1,44 @@
+直连应答放行(direct_answer)的接入点:DNS 应答出口(recordReverseMapping,Exchange 与 ExchangeAsync 成功后、应答交回
+客户端之前都会经过,内核自用的 Lookup 不经过)把应答交给放行集;tun 入站在 NewInbound 末尾读 direct_answer 选项(要求同时
+开 auto_redirect 与 pass_mark),入口地址集合每次建立 / 重建之后交给放行集(经 0150 的串行化),Close 时存档并删掉放行集。
+实现见 kernel/overlay/sing-box/common/wfdirect/、dns/wayfinder_direct_answer.go 与 protocol/tun/wayfinder_direct_answer.go,
+回归测试在同目录的 _test.go。
+
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -1120,6 +1120,7 @@ func (r *Router) prepareExchange(ctx context.Context, message *mDNS.Msg) (*dnsEx
+ }
+ 
+ func (r *Router) recordReverseMapping(message *mDNS.Msg, response *mDNS.Msg, transport adapter.DNSTransport) {
++	wayfinderObserveDirectAnswer(response, transport)
+ 	if r.dnsReverseMapping != nil && len(message.Question) > 0 && response != nil && len(response.Answer) > 0 {
+ 		if transport == nil || transport.Type() != C.DNSTypeFakeIP {
+ 			for _, answer := range response.Answer {
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -52,6 +52,7 @@ type Inbound struct {
+ 	tunStack                    tun.Stack
+ 	platformInterface           adapter.PlatformInterface
+ 	platformOptions             option.TunPlatformOptions
++	wayfinderDirectAnswer       *wayfinderDirectAnswerManager
+ 	autoRedirect                tun.AutoRedirect
+ 	routeRuleSet                []adapter.RuleSet
+ 	routeRuleSetCallback        []*list.Element[adapter.RuleSetUpdateCallback]
+@@ -285,6 +286,9 @@ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLo
+ 			}
+ 		}
+ 	}
++	if err = inbound.wayfinderSetupDirectAnswer(options); err != nil {
++		return nil, err
++	}
+ 	return inbound, nil
+ }
+ 
+@@ -513,6 +517,7 @@ func (t *Inbound) InterfaceUpdated(ctx context.Context) {
+ }
+ 
+ func (t *Inbound) Close() error {
++	t.wayfinderCloseDirectAnswer()
+ 	return common.Close(
+ 		t.tunStack,
+ 		t.tunIf,

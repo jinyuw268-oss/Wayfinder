@@ -1,0 +1,86 @@
+http_probe:URL 测速返回状态码(URLTestStatus);HEAD 遇 405 / 501 时在同一超时内改用 GET 再试一次,需要新连接时
+经同一出站再拨;成功但不足 1 毫秒的记为 1 毫秒。见 kernel/overlay/sing-box/common/urltest/wayfinder_http_probe.go。
+
+--- a/common/urltest/urltest.go
++++ b/common/urltest/urltest.go
+@@ -7,6 +7,7 @@ import (
+ 	"net/http"
+ 	"net/url"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/sagernet/sing-box/adapter"
+@@ -79,17 +80,23 @@ func (s *HistoryStorage) Close() error {
+ }
+ 
+ func URLTest(ctx context.Context, link string, detour N.Dialer) (uint16, error) {
++	delay, _, err := URLTestStatus(ctx, link, detour)
++	return delay, err
++}
++
++// URLTestStatus 与 URLTest 相同,另返回收到的 HTTP 状态码(没有收到应答时为 0)。
++func URLTestStatus(ctx context.Context, link string, detour N.Dialer) (uint16, int, error) {
+ 	multiplexOutbound, isMultiplexOutbound := common.Cast[adapter.OutboundWithMultiplex](detour)
+ 	if isMultiplexOutbound && multiplexOutbound.MultiplexEnabled() {
+-		_, err := urlTest(ctx, link, detour)
++		_, _, err := urlTest(ctx, link, detour)
+ 		if err != nil {
+-			return 0, err
++			return 0, 0, err
+ 		}
+ 	}
+ 	return urlTest(ctx, link, detour)
+ }
+ 
+-func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err error) {
++func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, status int, err error) {
+ 	if link == "" {
+ 		link = "https://www.gstatic.com/generate_204"
+ 	}
+@@ -108,8 +115,9 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
+ 		}
+ 	}
+ 
++	destination := M.ParseSocksaddrHostPortStr(hostname, port)
+ 	start := time.Now()
+-	instance, err := detour.DialContext(ctx, "tcp", M.ParseSocksaddrHostPortStr(hostname, port))
++	instance, err := detour.DialContext(ctx, "tcp", destination)
+ 	if err != nil {
+ 		return
+ 	}
+@@ -117,14 +125,15 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
+ 	if N.NeedHandshakeForWrite(instance) {
+ 		start = time.Now()
+ 	}
+-	req, err := http.NewRequest(http.MethodHead, link, nil)
+-	if err != nil {
+-		return
+-	}
++	var handedOut atomic.Bool
+ 	client := http.Client{
+ 		Transport: &http.Transport{
+ 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+-				return instance, nil
++				// 首个请求用上面已拨好的连接;服务器关了连接、改用 GET 重试时再经同一出站拨一次。
++				if handedOut.CompareAndSwap(false, true) {
++					return instance, nil
++				}
++				return detour.DialContext(ctx, "tcp", destination)
+ 			},
+ 			TLSClientConfig: &tls.Config{
+ 				Time:    ntp.TimeFuncFromContext(ctx),
+@@ -137,11 +146,10 @@ func urlTest(ctx context.Context, link string, detour N.Dialer) (t uint16, err e
+ 		Timeout: C.TCPTimeout,
+ 	}
+ 	defer client.CloseIdleConnections()
+-	resp, err := client.Do(req.WithContext(ctx))
++	status, err = wayfinderProbeRequest(ctx, &client, link)
+ 	if err != nil {
+ 		return
+ 	}
+-	resp.Body.Close()
+-	t = uint16(time.Since(start) / time.Millisecond)
++	t = wayfinderProbeDelay(time.Since(start))
+ 	return
+ }

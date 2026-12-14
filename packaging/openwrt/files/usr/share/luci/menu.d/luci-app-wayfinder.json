@@ -1,0 +1,14 @@
+{
+	"admin/services/wayfinder": {
+		"title": "Wayfinder（寻路）",
+		"order": 90,
+		"action": {
+			"type": "view",
+			"path": "wayfinder/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-wayfinder" ],
+			"uci": { "wayfinder": true }
+		}
+	}
+}

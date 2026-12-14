@@ -1,0 +1,43 @@
+入口地址集合重建串行化:规则集更新回调可能同时到达(面板一次改写多份本地规则集),每次回调都会把 nft 排除集合清空
+再分批重建,交错进行时区间元素重复写入报 file exists、集合残缺。tun 入站的首次建立与每次重建用一把锁串起来,每次都按
+当时的全部规则集完整重建;auto_redirect 建立之前到达的更新只记下,建立时按最新的规则集重算。不改 sing-tun。
+实现见 kernel/overlay/sing-box/protocol/tun/wayfinder_route_set_serial.go,回归测试见同目录 _test.go。
+
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -59,6 +59,7 @@ type Inbound struct {
+ 	routeExcludeRuleSetCallback []*list.Element[adapter.RuleSetUpdateCallback]
+ 	routeAddressSet             []*netipx.IPSet
+ 	routeExcludeAddressSet      []*netipx.IPSet
++	wayfinderRouteSet           wayfinderRouteSetState
+ }
+ 
+ func NewInbound(ctx context.Context, router adapter.Router, logger log.ContextLogger, tag string, options option.TunInboundOptions) (adapter.Inbound, error) {
+@@ -485,24 +486,19 @@ func (t *Inbound) Start(stage adapter.StartStage) error {
+ 		}
+ 		if t.autoRedirect != nil {
+ 			monitor.Start("initialize auto-redirect")
+-			err := t.autoRedirect.Start()
++			err := t.wayfinderStartAutoRedirect()
+ 			monitor.Finish()
+ 			if err != nil {
+ 				return E.Cause(err, "auto-redirect")
+ 			}
+ 		}
+-		t.routeAddressSet = nil
+-		t.routeExcludeAddressSet = nil
++		t.wayfinderReleaseRouteAddressSet()
+ 	}
+ 	return nil
+ }
+ 
+ func (t *Inbound) updateRouteAddressSet(it adapter.RuleSet) {
+-	t.routeAddressSet = common.FlatMap(t.routeRuleSet, adapter.RuleSet.ExtractIPSet)
+-	t.routeExcludeAddressSet = common.FlatMap(t.routeExcludeRuleSet, adapter.RuleSet.ExtractIPSet)
+-	t.autoRedirect.UpdateRouteAddressSet()
+-	t.routeAddressSet = nil
+-	t.routeExcludeAddressSet = nil
++	t.wayfinderRebuildRouteAddressSet()
+ }
+ 
+ func (t *Inbound) InterfaceUpdated(ctx context.Context) {

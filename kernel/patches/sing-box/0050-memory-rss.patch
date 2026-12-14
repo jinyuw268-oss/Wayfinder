@@ -1,0 +1,29 @@
+memory_rss:/memory 每条消息在上游的 inuse 之外带可选的 rss(本进程常驻内存,字节)。
+取值见 kernel/overlay/sing-box/experimental/clashapi/wayfinder_memory_rss*.go;读不到时为 0,字段省略。
+
+--- a/experimental/clashapi/api_meta.go
++++ b/experimental/clashapi/api_meta.go
+@@ -36,6 +36,7 @@ func (s *Server) setupMetaAPI(r chi.Router) {
+ type Memory struct {
+ 	Inuse   uint64 `json:"inuse"`
+ 	OSLimit uint64 `json:"oslimit"` // maybe we need it in the future
++	RSS     uint64 `json:"rss,omitempty"`
+ }
+ 
+ func inuseMemory() uint64 {
+@@ -75,6 +76,7 @@ func memory(ctx context.Context) func(w http.ResponseWriter, r *http.Request) {
+ 			buf.Reset()
+ 
+ 			inuse := inuseMemory()
++			rss, _ := wayfinderResidentMemory()
+ 
+ 			// make chat.js begin with zero
+ 			// this is shit var,but we need output 0 for first time
+@@ -85,6 +87,7 @@ func memory(ctx context.Context) func(w http.ResponseWriter, r *http.Request) {
+ 			if err := json.NewEncoder(buf).Encode(Memory{
+ 				Inuse:   inuse,
+ 				OSLimit: 0,
++				RSS:     rss,
+ 			}); err != nil {
+ 				break
+ 			}

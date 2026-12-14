@@ -1,0 +1,16 @@
+# 统一换行:仓库内文本一律 LF,Windows 检出也不转 CRLF(脚本在 WSL / OpenWrt 里直接执行)。
+* text=auto eol=lf
+*.sh text eol=lf
+*.go text eol=lf
+*.ps1 text eol=lf
+
+# 二进制素材
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.gz binary
+*.ipk binary
+
+# Preserve upstream patch context markers.
+*.patch -whitespace

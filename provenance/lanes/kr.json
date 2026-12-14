@@ -1,0 +1,339 @@
+{
+  "schema": 1,
+  "components": {
+    "kr-build": {
+      "name": "内核构建脚手架：构建脚本、固定输入、说明，以及把 kernel/ 与面板模块隔开的 go.mod",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓库自写。流程：取上游源码 → 按面板 go.sum 与上游 go.sum 的 h1 校验值核对 → 打本仓库补丁、放入新增文件 → 回归测试 → 纯 Go 静态构建。上游 sing-box v1.14.1、sing-tun v0.9.3、sing v0.9.4（GPL-3.0-or-later）与 nftables v0.3.0-mod.4（Apache-2.0）在构建时从 Go 模块缓存取得，不收录进本仓库"
+    },
+    "kr-wayfinder-api": {
+      "name": "内核扩展接口骨架：/wayfinder/ 路由登记与 GET /wayfinder/capabilities 能力公告",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：原创（上游 sing-box v1.14.1 原生没有能力公告接口）。本仓库自写：各能力在 init（）里登记能力名与路由，挂在上游 Clash API 的鉴权分组下；补丁只在上游 experimental/clashapi/server.go 加一行调用"
+    },
+    "kr-hot-replace": {
+      "name": "运行中替换出站（hot_replace_outbounds）：PUT /wayfinder/outbounds",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：原创（上游 sing-box v1.14.1 原生没有运行中替换出站的接口）。本仓库自写：按给定顺序新增 / 替换出站与 endpoint、按 remove 删除；动手前先查完依赖，组未随请求重建时整单拒绝且不改动；selector 从缓存文件恢复选择；被换掉的出站清掉延迟记录；detour 每次拨号按标签取当前出站；出站管理器替换时撤销旧依赖、删除前先查依赖。调用的上游底座（adapter/outbound、adapter/endpoint 管理器）按许可直接使用"
+    },
+    "kr-probe-queue": {
+      "name": "测速排队与失败复查（probe_queue）：统一额度与优先级、GET /wayfinder/probes",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 的 common/urltest、protocol/group/urltest.go 与 Clash API 测速接口（按许可直接使用）。本仓库自写增强：全部测速共用一份并发额度与最小间隔，critical / interactive / background 三档且后台不占满；同一节点同一条件的测速合并、高优先级加入时提档；排队不计入超时；正在被组使用的节点失败后延迟复查，复查仍失败才删记录并让组重选；按整毫秒判断「更新的结果」；结果按节点 + 地址 + 可接受状态码分开；组正在测时等这一轮结果；组测速有界并发，不为排队成员各开协程"
+    },
+    "kr-expected-status": {
+      "name": "可接受状态码（expected_status）：urltest 组选项与测速接口参数",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 的 URL 测速（只发 HEAD，任何应答都算通）与 option/group.go。本仓库自写增强：可接受状态码写法（状态码或范围，以 / 或 , 分隔；空或 * 表示任何应答），应答不在其中即判失败并给出 unexpected status <码>；urltest 组的 expected_status 选项与测速接口的 expected 参数"
+    },
+    "kr-http-probe": {
+      "name": "原样 http:// 测速地址（http_probe）",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 的 Clash API 测速接口与 URL 测速（上游把 http:// 地址丢掉、改用默认 HTTPS 地址）。本仓库自写增强：测速接口原样采用 http:// 地址；HEAD 遇 405 / 501 时在同一期限内改用 GET 再试一次（只读响应头、不跟随重定向）；成功但不足 1 毫秒记为 1 毫秒"
+    },
+    "kr-memory-rss": {
+      "name": "常驻内存统计（memory_rss）：/memory 增加 rss 字段",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 的 Clash API /memory（inuse 字段，语义不变）。本仓库自写增强：Linux 上读取本进程 /proc/self/status 的 VmRSS，以字节写入可选的 rss 字段；读不到时省略该字段"
+    },
+    "kr-pass-mark": {
+      "name": "放行位（pass_mark）：透明代理规则只按位或放行位、见放行位即放行",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-tun v0.9.3 的 auto_redirect nftables 规则、预匹配与策略路由（按许可直接使用），上游把不进 tun 的流量的标记整个换成输出标记。本仓库自写增强：配置了放行位时，不进 tun 的流量只按位或上放行位、其余标记位原样保留；各条链见到包或连接带放行位即放行；预匹配判放行时在包原标记上或上放行位并在包与连接之间互相带上；带放行位的流量走路由器自己的路由，不落进 tun 的路由表"
+    },
+    "kr-direct-answer": {
+      "name": "直连应答放行（direct_answer）：直连 DNS 的应答在回复前写入放行集",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：原创（上游 sing-box v1.14.1 原生没有同类功能）。本仓库自写：指定 DNS 服务器的应答在交回客户端之前，把其中入口本会送进内核的地址写进本内核自建的 nftables 放行集，超时按应答 TTL 夹在 15 分钟到 24 小时之间；入口名单更新时删掉此刻已不会进内核的元素；退出时按集合现状存档、下次启动按剩余时间恢复"
+    },
+    "kr-conntrack-release": {
+      "name": "连接跟踪清理：内核重启与关闭连接后，不再沿用旧的进 tun 标记",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：原创（上游 sing-box v1.14.1 原生不清理连接跟踪）。本仓库自写：装 auto_redirect 规则之前删掉带 tun 输入标记的连接跟踪记录；经 Clash API 关闭 tun 进来的连接时先删掉它原方向的连接跟踪记录"
+    },
+    "kr-fw4-insert": {
+      "name": "OpenWrt fw4：放行 tun 的规则直接插链，不执行 fw4 reload",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-tun v0.9.3 的 OpenWrt fw4 处理（写入 /etc/nftables.d 片段后执行 fw4 reload）。本仓库自写增强：片段照写，当下把同样的放行规则直接插到 fw4 input / forward 链首、按注释先删后插不重复，收尾时按注释删除；单独提交，遇到别人同时重载时重试；全程不执行 fw4 reload"
+    },
+    "kr-tun-cloexec": {
+      "name": "tun 设备句柄带 O_CLOEXEC，子进程不继承",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-tun v0.9.3 打开 /dev/net/tun 的代码。本仓库自写修复：打开时带上 O_CLOEXEC"
+    },
+    "kr-nfqueue-probe": {
+      "name": "nft queue 表达式能力探测：内核不支持时只关掉首包预判",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-tun v0.9.3 的首包预匹配（NFQUEUE 监听起不来时才关预匹配）。本仓库自写增强：启用预匹配前，在目标网络命名空间里用临时表与无 hook 的链在同一个原子批次里试建 queue 规则再删掉；不支持时只跳过预匹配，其余转发规则照常建立"
+    },
+    "kr-route-set-serial": {
+      "name": "入口地址集合重建串行化",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 protocol/tun/inbound.go 的规则集更新回调。本仓库自写修复：多份规则集同时更新时，地址集合的重建一次只做一次，每次都按当时的规则集完整重建"
+    },
+    "kr-ruleset-race": {
+      "name": "本地规则集重载与匹配的并发保护",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 route/rule/rule_set_local.go（重载时加锁写入规则，匹配时不加锁读取）。本仓库自写修复：匹配与其余读取在重载期间读到完整的一份规则"
+    },
+    "kr-dns-tcp-short": {
+      "name": "TCP DNS 每次查询单独建连",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 dns/transport/tcp.go（经复用探测后共用连接，空闲后的查询可能收不到应答）。本仓库自写修复：同步与异步查询都各自新建 TCP 连接、查完即关；查询 ID 与应答原样保留，仍经原 detour 与原服务器端口"
+    },
+    "kr-udp-reject-leak": {
+      "name": "路由阶段失败的 UDP 会话及时释放",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-box v1.14.1 route/route.go 的旧 UDP 路由接口（路由失败时仍等待从不触发的关闭回调，协程与 NAT 会话一直挂着）。本仓库自写修复：路由失败时照旧关连接、记日志，然后直接返回"
+    },
+    "kr-nft-rcvbuf": {
+      "name": "nftables 批量提交前按消息条数放大接收缓冲",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 github.com/sagernet/nftables v0.3.0-mod.4 的 conn.go（Apache-2.0；批量较大时确认塞满接收缓冲而报 ENOBUFS）。本仓库自写修复：提交前按批内消息条数放大接收缓冲，先用不受 rmem_max 限制的方式，不行再退回普通方式，只放大不缩小"
+    },
+    "kr-cached-packet": {
+      "name": "缓存的首个 UDP 包只交付一次",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing v0.9.4 common/bufio/cache.go（两条取包路径用了两套不同的同步，并发时可能空指针或重复交付）。本仓库自写修复：两条路径共用同一个原子标志，谁先取到谁交付"
+    },
+    "kr-network-started-race": {
+      "name": "内核启动状态的并发读写（上游 NetworkManager.started 的数据竞争）",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写修复。底座：上游 sing-box v1.14.1 route/network.go（启动收尾时写启动状态，默认网卡更新协程同时读它，两边没有同步）。本仓库自写修复：启动状态改成原子变量，行为不变；回归测试在竞态检测器下反复起停一个最小的内核，并让 UDP 会话释放的两条用例也在竞态检测器下跑"
+    },
+    "kr-mark-mask": {
+      "name": "auto_redirect 的输出与重置标记按掩码判断（与 mwan3 共存）",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-tun v0.9.3 的 auto_redirect nftables 规则、预匹配与策略路由（按整字比较与写入三个标记）。本仓库自写增强：认输出与重置标记时只看三个标记占用的位（nft 规则与 ip rule 都带掩码），没配放行位时写输出标记也只改这些位，别的程序按各自掩码加的位不影响判断；输入标记照上游整字比较与写入；回归测试在测试命名空间里加一条模拟 mwan3 的规则，核对内核自己的出站不被重定向回内核、不被判进 tun"
+    },
+    "kr-force-source": {
+      "name": "来源强制进内核（force_source）：命中的网卡地址或来源地址在放行位和目的地排除之前进入内核",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写增强。底座：上游 sing-tun v0.9.3 的 auto_redirect 排除链（放行位、目的地排除、TCP 重定向与输入标记，按许可直接使用）。本仓库自写增强：tun 选项 force_mac_address 与 force_source_address；命中的来源转到单独的链，在那里做原本放行之后才会做的进入动作；没有命中的包不走这条链，其余规则与不写这两个字段时逐条相同；两个字段都空时不增加规则"
+    },
+    "kr-redirect-table": {
+      "name": "auto_redirect 策略路由的表号固定，启动时清掉上次被强行结束的内核留下的重定向规则与路由",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "分类：上游底+自写修复。底座：上游 sing-tun v0.9.3 的 redirect_route_linux.go（标记模式下每次启动随机取表号，在优先级 1 加查这张表的 ip rule，正常停止时只删本进程记下的表；内核被强行结束后规则与表留下，每崩溃一次多一组）。本仓库自写修复：表号从 tun 的路由表号加一往后取第一张空表或只有重定向路由的表（装着别的路由或被别的规则指着的表跳过），配置不变表号就不变；装新规则之前删掉优先级 1 上同形状、查这张表或查只有重定向路由的表的规则及其路由，带条件的规则与装着别的路由的表不碰；回归测试在测试命名空间里让装好规则的子进程两次死于 SIGKILL 再启动，核对只有一组规则、没有残留的表，正常停止后全部撤掉"
+    }
+  },
+  "rules": [
+    {
+      "glob": "kernel/patches/**/*-wayfinder-api*.patch",
+      "component": "kr-wayfinder-api"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_api*",
+      "component": "kr-wayfinder-api"
+    },
+    {
+      "glob": "kernel/patches/**/*-hot-replace*.patch",
+      "component": "kr-hot-replace"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_hot_replace*",
+      "component": "kr-hot-replace"
+    },
+    {
+      "glob": "kernel/patches/**/*-probe-queue*.patch",
+      "component": "kr-probe-queue"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_probe_queue*",
+      "component": "kr-probe-queue"
+    },
+    {
+      "glob": "kernel/patches/**/*-expected-status*.patch",
+      "component": "kr-expected-status"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_expected_status*",
+      "component": "kr-expected-status"
+    },
+    {
+      "glob": "kernel/patches/**/*-http-probe*.patch",
+      "component": "kr-http-probe"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_http_probe*",
+      "component": "kr-http-probe"
+    },
+    {
+      "glob": "kernel/patches/**/*-memory-rss*.patch",
+      "component": "kr-memory-rss"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_memory_rss*",
+      "component": "kr-memory-rss"
+    },
+    {
+      "glob": "kernel/patches/**/*-pass-mark*.patch",
+      "component": "kr-pass-mark"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_pass_mark*",
+      "component": "kr-pass-mark"
+    },
+    {
+      "glob": "kernel/patches/**/*-direct-answer*.patch",
+      "component": "kr-direct-answer"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_direct_answer*",
+      "component": "kr-direct-answer"
+    },
+    {
+      "glob": "kernel/patches/**/*-conntrack-release*.patch",
+      "component": "kr-conntrack-release"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_conntrack_release*",
+      "component": "kr-conntrack-release"
+    },
+    {
+      "glob": "kernel/patches/**/*-fw4-insert*.patch",
+      "component": "kr-fw4-insert"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_fw4_insert*",
+      "component": "kr-fw4-insert"
+    },
+    {
+      "glob": "kernel/patches/**/*-tun-cloexec*.patch",
+      "component": "kr-tun-cloexec"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_tun_cloexec*",
+      "component": "kr-tun-cloexec"
+    },
+    {
+      "glob": "kernel/patches/**/*-nfqueue-probe*.patch",
+      "component": "kr-nfqueue-probe"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_nfqueue_probe*",
+      "component": "kr-nfqueue-probe"
+    },
+    {
+      "glob": "kernel/patches/**/*-route-set-serial*.patch",
+      "component": "kr-route-set-serial"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_route_set_serial*",
+      "component": "kr-route-set-serial"
+    },
+    {
+      "glob": "kernel/patches/**/*-ruleset-race*.patch",
+      "component": "kr-ruleset-race"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_ruleset_race*",
+      "component": "kr-ruleset-race"
+    },
+    {
+      "glob": "kernel/patches/**/*-dns-tcp-short*.patch",
+      "component": "kr-dns-tcp-short"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_dns_tcp_short*",
+      "component": "kr-dns-tcp-short"
+    },
+    {
+      "glob": "kernel/patches/**/*-udp-reject-leak*.patch",
+      "component": "kr-udp-reject-leak"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_udp_reject_leak*",
+      "component": "kr-udp-reject-leak"
+    },
+    {
+      "glob": "kernel/patches/**/*-nft-rcvbuf*.patch",
+      "component": "kr-nft-rcvbuf"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_nft_rcvbuf*",
+      "component": "kr-nft-rcvbuf"
+    },
+    {
+      "glob": "kernel/patches/**/*-cached-packet*.patch",
+      "component": "kr-cached-packet"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_cached_packet*",
+      "component": "kr-cached-packet"
+    },
+    {
+      "glob": "kernel/patches/**/*-network-started-race*.patch",
+      "component": "kr-network-started-race"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_network_started_race*",
+      "component": "kr-network-started-race"
+    },
+    {
+      "glob": "kernel/patches/**/*-mark-mask*.patch",
+      "component": "kr-mark-mask"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_mark_mask*",
+      "component": "kr-mark-mask"
+    },
+    {
+      "glob": "kernel/patches/**/*-force-source*.patch",
+      "component": "kr-force-source"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_force_source*",
+      "component": "kr-force-source"
+    },
+    {
+      "glob": "kernel/patches/**/*-redirect-table*.patch",
+      "component": "kr-redirect-table"
+    },
+    {
+      "glob": "kernel/overlay/**/wayfinder_redirect_table*",
+      "component": "kr-redirect-table"
+    },
+    {
+      "glob": "kernel/**",
+      "component": "kr-build"
+    }
+  ],
+  "reference": [
+    {
+      "id": "oos-kernel-client-protocol",
+      "feature": "内核的客户端与协议向调整：REALITY 握手的 key share、AnyTLS 会话与内存、macOS / iOS 专属的域名映射与省内存、SOCKS5 的 UDP 中继地址、gVisor 网卡移除、证书指纹校验",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    },
+    {
+      "id": "oos-kernel-memory-tuning",
+      "feature": "内核空闲内存调优：TCP 批量读取缓冲在空闲时归还、WireGuard 闲置节点的收包缓冲、本地规则集共用文件监视",
+      "implementedBy": [],
+      "status": "out-of-scope"
+    }
+  ]
+}

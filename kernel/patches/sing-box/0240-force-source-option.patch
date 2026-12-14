@@ -1,0 +1,37 @@
+来源强制进内核的选项:tun 入站新增 force_mac_address 与 force_source_address,原样交给 sing-tun。
+不写时行为与上游相同。规则一侧见 kernel/patches/sing-tun/0240-force-source-rules.patch,
+能力公告见 kernel/overlay/sing-box/experimental/clashapi/wayfinder_force_source.go。
+
+--- a/option/tun.go
++++ b/option/tun.go
+@@ -46,6 +46,8 @@
+ 	ExcludePackage                badoption.Listable[string]       `json:"exclude_package,omitempty"`
+ 	IncludeMACAddress             badoption.Listable[string]       `json:"include_mac_address,omitempty"`
+ 	ExcludeMACAddress             badoption.Listable[string]       `json:"exclude_mac_address,omitempty"`
++	ForceMACAddress               badoption.Listable[string]       `json:"force_mac_address,omitempty"`
++	ForceSourceAddress            badoption.Listable[netip.Prefix] `json:"force_source_address,omitempty"`
+ 	UDPTimeout                    UDPTimeoutCompat                 `json:"udp_timeout,omitempty"`
+ 	UDPMapping                    UDPNATBehavior                   `json:"udp_mapping,omitempty"`
+ 	UDPFiltering                  UDPNATBehavior                   `json:"udp_filtering,omitempty"`
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -188,6 +188,10 @@
+ 			return nil, E.Cause(macErr, "parse exclude_mac_address[", i, "]")
+ 		}
+ 		excludeMACAddress = append(excludeMACAddress, mac)
++	}
++	forceMACAddress, forceSourceAddress, forceErr := wayfinderForceOptions(options)
++	if forceErr != nil {
++		return nil, forceErr
+ 	}
+ 	networkManager := service.FromContext[adapter.NetworkManager](ctx)
+ 	multiPendingPackets := C.IsDarwin && ((options.Stack == "gvisor" && tunMTU < 32768) || (options.Stack != "gvisor" && tunMTU <= 9000))
+@@ -232,6 +236,8 @@
+ 			ExcludePackage:                        options.ExcludePackage,
+ 			IncludeMACAddress:                     includeMACAddress,
+ 			ExcludeMACAddress:                     excludeMACAddress,
++			ForceMACAddress:                       forceMACAddress,
++			ForceSourceAddress:                    forceSourceAddress,
+ 			InterfaceMonitor:                      networkManager.InterfaceMonitor(),
+ 			Logger:                                logger,
+ 			EXP_MultiPendingPackets:               multiPendingPackets,

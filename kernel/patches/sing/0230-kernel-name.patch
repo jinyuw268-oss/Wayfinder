@@ -1,0 +1,13 @@
+HTTP 代理入站(含 mixed)要求认证时,407 应答的 Proxy-Authenticate 质询报出的认证域(realm)改为内核的名字
+wayfinder-kernel,上游写死为 sing-box。回归测试见 kernel/overlay/sing/protocol/http/wayfinder_kernel_name_test.go。
+--- a/protocol/http/handshake.go
++++ b/protocol/http/handshake.go
+@@ -41,7 +41,7 @@ func HandleConnectionEx(
+ 			} else {
+ 				keepAlive := !(request.ProtoMajor == 1 && request.ProtoMinor == 0) && strings.TrimSpace(strings.ToLower(request.Header.Get("Proxy-Connection"))) == "keep-alive" && request.ContentLength == 0
+ 				// Since no one else is using the library, use a fixed realm until rewritten
+-				headers := []string{"Proxy-Authenticate", `Basic realm="sing-box" charset="UTF-8"`}
++				headers := []string{"Proxy-Authenticate", `Basic realm="wayfinder-kernel" charset="UTF-8"`}
+ 				if !keepAlive {
+ 					headers = append(headers, "Connection", "close")
+ 				}
