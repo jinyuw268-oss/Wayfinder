@@ -186,6 +186,14 @@ func lanClients(ctx context.Context, in *kconfig.Input) ([]model.LanClient, erro
 	out := make([]model.LanClient, len(rows))
 	for i := range rows {
 		c := rows[i].c
+		if j := slices.IndexFunc(in.Settings.StrictDevices, func(d model.StrictDevice) bool {
+			return d.IP == c.IP || c.MAC != "" && d.MAC == c.MAC
+		}); j >= 0 {
+			d := in.Settings.StrictDevices[j]
+			c.StrictDeviceID, c.PolicyName = d.ID, d.Name
+			out[i] = c
+			continue
+		}
 		if tp := terminalFor(in.Settings, rows[i].ip, c.MAC, c.Hostname); tp != nil {
 			c.PolicyID, c.PolicyName, c.Mode = tp.ID, tp.Name, tp.Mode
 			if tp.Mode == model.TerminalExit && tp.Exit != nil {

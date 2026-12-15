@@ -98,12 +98,17 @@ const (
 	EpRuleSetsList      EndpointID = "ruleSetsList"
 	EpRuleSetsUpdate    EndpointID = "ruleSetsUpdate"
 	// 终端分流(internal/routing)
-	EpTerminalsList    EndpointID = "terminalsList"
-	EpTerminalsCreate  EndpointID = "terminalsCreate"
-	EpTerminalsUpdate  EndpointID = "terminalsUpdate"
-	EpTerminalsDelete  EndpointID = "terminalsDelete"
-	EpTerminalsReorder EndpointID = "terminalsReorder"
-	EpLanClients       EndpointID = "lanClients"
+	EpTerminalsList            EndpointID = "terminalsList"
+	EpTerminalsCreate          EndpointID = "terminalsCreate"
+	EpTerminalsUpdate          EndpointID = "terminalsUpdate"
+	EpTerminalsDelete          EndpointID = "terminalsDelete"
+	EpTerminalsReorder         EndpointID = "terminalsReorder"
+	EpLanClients               EndpointID = "lanClients"
+	EpStrictDevicesList        EndpointID = "strictDevicesList"
+	EpStrictDevicesCreate      EndpointID = "strictDevicesCreate"
+	EpStrictDevicesUpdate      EndpointID = "strictDevicesUpdate"
+	EpStrictDevicesAction      EndpointID = "strictDevicesAction"
+	EpStrictDevicesConnections EndpointID = "strictDevicesConnections"
 	// 链式代理(internal/routing)
 	EpChainsList   EndpointID = "chainsList"
 	EpChainsCreate EndpointID = "chainsCreate"
@@ -236,6 +241,12 @@ var catalogue = []Endpoint{
 	{ID: EpTerminalsDelete, Method: del, Path: "/terminals/{id}", Summary: "删除终端策略"},
 	{ID: EpTerminalsReorder, Method: put, Path: "/terminals/order", Summary: "终端策略排序（即优先级）", Request: typ[model.OrderRequest]()},
 	{ID: EpLanClients, Method: get, Path: "/terminals/clients", Summary: "局域网终端及其生效策略", Response: typ[[]model.LanClient]()},
+
+	{ID: EpStrictDevicesList, Method: get, Path: "/strict-devices", Summary: "严格设备与独立阻断状态", Response: typ[model.StrictDeviceList]()},
+	{ID: EpStrictDevicesCreate, Method: post, Path: "/strict-devices", Summary: "添加严格设备，先装防火墙", Request: typ[model.StrictDeviceInput](), Response: typ[model.StrictDeviceStatus](), Status: http.StatusCreated},
+	{ID: EpStrictDevicesUpdate, Method: put, Path: "/strict-devices/{id}", Summary: "修改严格设备出口及校验", Request: typ[model.StrictDeviceChange](), Response: typ[model.StrictDeviceStatus]()},
+	{ID: EpStrictDevicesAction, Method: post, Path: "/strict-devices/{id}/action", Summary: "暂停、恢复、检测或确认解除保护", Request: typ[model.StrictActionRequest](), Response: typ[model.StrictDeviceStatus]()},
+	{ID: EpStrictDevicesConnections, Method: get, Path: "/strict-devices/{id}/connections", Summary: "严格设备的独立内核连接", Response: typ[[]model.StrictDeviceConnection]()},
 
 	// ---- 链式代理(internal/routing) -----------------------------------------
 	{ID: EpChainsList, Method: get, Path: "/chains", Summary: "链式代理列表", Response: typ[[]model.Chain]()},

@@ -638,6 +638,8 @@ export interface LanClient {
   mode?: TerminalMode
   /** Mode 为 exit 时出口的显示名。 */
   exitName?: string
+  /** 严格设备只走独立网关，其状态在严格代理设备列表查看。 */
+  strictDeviceId?: string
 }
 
 /** 局域网终端信息的来源。 */
@@ -1198,6 +1200,7 @@ export interface SettingsChange {
  * - `groups`:节点组(internal/outbound)
  * - `routing`:目标分流(internal/routing)
  * - `terminals`:终端策略(internal/routing)
+ * - `strictDevices`:独立严格代理设备（不参与面板备份）
  * - `chains`:链式代理(internal/routing)
  * - `sharedServers`:共享网络(internal/share)
  * - `shareLinks`:订阅分享(internal/subscription/sharelink)
@@ -1208,8 +1211,8 @@ export interface SettingsChange {
  * - `panel`:面板设置(internal/backup)
  * - `auth`:鉴权数据(internal/auth;它的变化不发设置变更通知)
  */
-export type SettingsSection = 'subscriptions' | 'groups' | 'routing' | 'terminals' | 'chains' | 'sharedServers' | 'shareLinks' | 'dns' | 'tproxy' | 'probe' | 'kernel' | 'panel' | 'auth'
-export const settingsSectionValues: readonly SettingsSection[] = ['subscriptions', 'groups', 'routing', 'terminals', 'chains', 'sharedServers', 'shareLinks', 'dns', 'tproxy', 'probe', 'kernel', 'panel', 'auth'] as const
+export type SettingsSection = 'subscriptions' | 'groups' | 'routing' | 'terminals' | 'strictDevices' | 'chains' | 'sharedServers' | 'shareLinks' | 'dns' | 'tproxy' | 'probe' | 'kernel' | 'panel' | 'auth'
+export const settingsSectionValues: readonly SettingsSection[] = ['subscriptions', 'groups', 'routing', 'terminals', 'strictDevices', 'chains', 'sharedServers', 'shareLinks', 'dns', 'tproxy', 'probe', 'kernel', 'panel', 'auth'] as const
 
 /**
  * 订阅分享输出的格式,由取用方在链接上用 ?format= 选择。
@@ -1331,6 +1334,78 @@ export interface StreamMessage {
 /** 实时流消息类型。 */
 export type StreamMessageType = 'data' | 'error'
 export const streamMessageTypeValues: readonly StreamMessageType[] = ['data', 'error'] as const
+
+export interface StrictActionRequest {
+  action: StrictDeviceAction
+  /** 只供 release；必须逐字为当前设备 MAC。 */
+  confirm?: string
+}
+
+/** 保存设备的期望配置；启动后仍须独立检查出口，才能打开放行。 */
+export interface StrictDevice {
+  config: StrictDeviceInput
+  id: string
+  paused: boolean
+}
+
+export type StrictDeviceAction = 'pause' | 'resume' | 'check' | 'release'
+export const strictDeviceActionValues: readonly StrictDeviceAction[] = ['pause', 'resume', 'check', 'release'] as const
+
+/** 不在运行中更换设备身份或网关；这类变更须先显式解除旧保护。 */
+export interface StrictDeviceChange {
+  name: string
+  exit: MemberRef
+  keyCheck: StrictKeyCheck
+  upstreamConfirmed: boolean
+}
+
+export interface StrictDeviceConnection {
+  host: string
+  ip: string
+  port: string
+  network: string
+  upload: number
+  download: number
+}
+
+/** 一台终端及其在 OpenWrt 上的独立 IPv4 网关。上游确认是管理员的声明，不是自动检测结果。 */
+export interface StrictDeviceInput {
+  name: string
+  ip: string
+  mac: string
+  interface: string
+  gatewayCIDR: string
+  upstream: string
+  exit: MemberRef
+  keyCheck: StrictKeyCheck
+  upstreamConfirmed: boolean
+}
+
+export interface StrictDeviceList {
+  supported: boolean
+  guardHealthy: boolean
+  message?: string
+  devices: StrictDeviceStatus[]
+}
+
+export type StrictDeviceState = 'blocked' | 'ready' | 'paused' | 'guardOnly'
+export const strictDeviceStateValues: readonly StrictDeviceState[] = ['blocked', 'ready', 'paused', 'guardOnly'] as const
+
+export interface StrictDeviceStatus {
+  device: StrictDevice
+  state: StrictDeviceState
+  residentGuard: boolean
+  online: boolean
+  gatewayMAC: string
+  exitName?: string
+  message: string
+  lastCheck?: string
+  exitIP?: string
+}
+
+/** 加严独立内核的服务端身份校验。 */
+export type StrictKeyCheck = 'verify' | 'pinned'
+export const strictKeyCheckValues: readonly StrictKeyCheck[] = ['verify', 'pinned'] as const
 
 /** 本地导入:把一段内容(节点链接、订阅文本或配置文件内容)存成内联订阅。 */
 export interface SubscriptionImport {

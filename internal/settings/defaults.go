@@ -38,6 +38,7 @@ func NewDefault() *Document {
 		Groups:        []model.Group{},
 		Routing:       Routing{Entries: []model.RoutingEntry{}},
 		Terminals:     []model.TerminalPolicy{},
+		StrictDevices: []model.StrictDevice{},
 		Chains:        []model.Chain{},
 		SharedServers: []model.SharedServer{},
 		ShareLinks:    []model.ShareLink{},

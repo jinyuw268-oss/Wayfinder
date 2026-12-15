@@ -15,6 +15,7 @@ import (
 	_ "wayfinder/internal/runtime"      // 实时态
 	_ "wayfinder/internal/settings"     // 设置存储
 	_ "wayfinder/internal/share"        // 共享网络
+	_ "wayfinder/internal/strictproxy"  // 独立严格代理设备
 	_ "wayfinder/internal/subscription" // 订阅与订阅分享
 	_ "wayfinder/internal/tproxy"       // 透明代理
 	_ "wayfinder/packaging/migrate"     // 旧数据迁移(子命令)

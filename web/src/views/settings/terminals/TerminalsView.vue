@@ -22,6 +22,7 @@ import {
 import ClientsSection from './components/ClientsSection.vue'
 import PolicyDialog from './components/PolicyDialog.vue'
 import PolicyRow from './components/PolicyRow.vue'
+import StrictDevicesSection from './components/StrictDevicesSection.vue'
 import type { PolicyPrefill } from './terminal'
 import { forceSourceActive } from './forceSource'
 
@@ -235,6 +236,8 @@ async function onSubmit(body: TerminalPolicy) {
         </template>
       </ResourceState>
     </SettingsSection>
+
+    <StrictDevicesSection />
 
     <ClientsSection :resource="clients" @create="createFor" />
 

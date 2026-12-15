@@ -7,7 +7,7 @@ import (
 )
 
 // SchemaVersion 当前设置文档的结构版本。结构变化时递增,由存储实现负责从旧版本迁移。
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Document 面板的全部持久化设置。
 type Document struct {
@@ -18,6 +18,7 @@ type Document struct {
 	Groups        []model.Group          `json:"groups"`
 	Routing       Routing                `json:"routing"`
 	Terminals     []model.TerminalPolicy `json:"terminals"`
+	StrictDevices []model.StrictDevice   `json:"strictDevices"`
 	Chains        []model.Chain          `json:"chains"`
 	SharedServers []model.SharedServer   `json:"sharedServers"`
 	ShareLinks    []model.ShareLink      `json:"shareLinks"`
@@ -38,6 +39,7 @@ const (
 	SectionGroups        Section = "groups"        // 节点组(internal/outbound)
 	SectionRouting       Section = "routing"       // 目标分流(internal/routing)
 	SectionTerminals     Section = "terminals"     // 终端策略(internal/routing)
+	SectionStrictDevices Section = "strictDevices" // 独立严格代理设备（不参与面板备份）
 	SectionChains        Section = "chains"        // 链式代理(internal/routing)
 	SectionSharedServers Section = "sharedServers" // 共享网络(internal/share)
 	SectionShareLinks    Section = "shareLinks"    // 订阅分享(internal/subscription/sharelink)
@@ -60,7 +62,7 @@ func (Section) EnumValues() []string {
 
 // AllSections 全部部分,按文档顺序。
 var AllSections = []Section{
-	SectionSubscriptions, SectionGroups, SectionRouting, SectionTerminals, SectionChains,
+	SectionSubscriptions, SectionGroups, SectionRouting, SectionTerminals, SectionStrictDevices, SectionChains,
 	SectionSharedServers, SectionShareLinks, SectionDNS, SectionTProxy, SectionProbe,
 	SectionKernel, SectionPanel, SectionAuth,
 }

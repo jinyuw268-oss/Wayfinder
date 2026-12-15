@@ -30,13 +30,15 @@ PATH="$PATH:/usr/sbin:/usr/bin:/sbin:/bin"
 
 WF_HOME=/opt/wayfinder
 WF_INIT=/etc/init.d/wayfinder
+WF_STRICT_INIT=/etc/init.d/wayfinder-strict
+WF_STRICT_FILE=/etc/wayfinder-strict.nft
 WF_UCI=/etc/config/wayfinder
 WF_LINK=/usr/bin/wayfinder
 WF_RUN=/var/run/wayfinder
 WF_LOCK=/var/lock/wayfinder-install
 ACL_REL=usr/share/rpcd/acl.d/luci-app-wayfinder.json
 # 已知的系统文件(相对 /);卸载时与已装 SHA256SUMS 里的 files/ 条目合在一起处理
-SYS_KNOWN="etc/init.d/wayfinder usr/share/luci/menu.d/luci-app-wayfinder.json $ACL_REL www/luci-static/resources/view/wayfinder/main.js"
+SYS_KNOWN="etc/init.d/wayfinder etc/init.d/wayfinder-strict lib/upgrade/keep.d/wayfinder-strict usr/share/luci/menu.d/luci-app-wayfinder.json $ACL_REL www/luci-static/resources/view/wayfinder/main.js"
 PROG_ITEMS="bin share install.sh manifest.json SHA256SUMS"
 HEALTH_PATH=/api/wayfinder/v1/health
 RELEASE_FILE="${WAYFINDER_OPENWRT_RELEASE:-/etc/openwrt_release}"
@@ -1113,6 +1115,9 @@ summary() {
 
 transact() {
 	local fresh=0 x rel port enabled new_sys old_sys=""
+	if strict_protected && [ ! -x "$SRC/files/etc/init.d/wayfinder-strict" ]; then
+		die 1 "仍有严格代理设备；先显式解除或替换防护，不能装入缺少独立开机阻断的版本"
+	fi
 	[ "$STATE" = installed ] || fresh=1
 	# 升级后是否重启,取决于升级前面板是否真的在运行(进程在),而不只是 procd 里登记过
 	if [ -n "$(svc_pid)" ] || [ -n "$(wf_pids)" ]; then
@@ -1266,6 +1271,11 @@ purge_data() {
 	fi
 }
 
+strict_protected() {
+	[ -e "$WF_STRICT_FILE" ] || return 1
+	! grep -Fqx '# wayfinder strict guard v1 []' "$WF_STRICT_FILE"
+}
+
 do_uninstall() {
 	local rel x acl=0 sys
 	need_root
@@ -1278,6 +1288,8 @@ do_uninstall() {
 		say "没有发现已安装的 Wayfinder"
 		exit 0
 	fi
+	strict_protected && die 1 "仍有严格代理设备；请先显式解除或替换防护，再卸载"
+	[ ! -x "$WF_STRICT_INIT" ] || "$WF_STRICT_INIT" disable >/dev/null 2>&1
 	say "停止服务并关闭开机自启…"
 	stop_all || die 1 "面板或内核进程没有退出，卸载中止（什么都没删）"
 	[ ! -x "$WF_INIT" ] || "$WF_INIT" disable >/dev/null 2>&1

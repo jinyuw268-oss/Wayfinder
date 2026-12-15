@@ -1,0 +1,290 @@
+package strictproxy
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"wayfinder/internal/model"
+	"wayfinder/internal/ports"
+)
+
+type linuxBackend struct {
+	ip, nft, sysctl, bin, self, run string
+}
+
+func platformBackend(paths ports.Paths) backend {
+	if os.Getenv("WAYFINDER_STRICT_GUARD") != "1" || os.Geteuid() != 0 {
+		return unsupportedBackend{}
+	}
+	ip, e1 := exec.LookPath("ip")
+	nft, e2 := exec.LookPath("nft")
+	sysctl, e3 := exec.LookPath("sysctl")
+	self, e4 := os.Executable()
+	bin, e5 := filepath.Abs(paths.KernelBin)
+	run, e6 := filepath.Abs(filepath.Join(paths.RunDir, "strict-proxy"))
+	if errors.Join(e1, e2, e3, e4, e5, e6) != nil {
+		return unsupportedBackend{}
+	}
+	return &linuxBackend{ip: ip, nft: nft, sysctl: sysctl, bin: bin, self: self, run: run}
+}
+
+func (*linuxBackend) Supported() bool { return true }
+
+func command(ctx context.Context, input, path string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, path, args...)
+	if input != "" {
+		c.Stdin = strings.NewReader(input)
+	}
+	// stderr can contain user configuration; never return it to API or logs.
+	c.Stderr = io.Discard
+	return c.Output()
+}
+
+func (b *linuxBackend) InstallGuard(ctx context.Context, raw []byte) error {
+	if _, err := command(ctx, string(raw), b.nft, "-f", "-"); err != nil {
+		return errors.New("写入 OpenWrt 独立防火墙失败；请检查 nftables 支持和权限")
+	}
+	return nil
+}
+
+func (b *linuxBackend) GuardPresent(ctx context.Context, entries []identity) bool {
+	out, err := command(ctx, "", b.nft, "-s", "-nn", "list", "chain", "inet", guardTable, guardChain)
+	if err != nil || !bytes.Contains(out, []byte("hook prerouting priority")) {
+		return false
+	}
+	for _, r := range entries {
+		if !bytes.Contains(out, []byte("ip saddr "+r.IP+" counter drop")) ||
+			!bytes.Contains(out, []byte("ether saddr "+r.MAC+" counter drop")) {
+			return false
+		}
+	}
+	return true
+}
+
+func checkBridge(d model.StrictDevice) error {
+	bridge, err := net.InterfaceByName(d.Interface)
+	if err != nil || bridge.Flags&net.FlagUp == 0 {
+		return errors.New("局域网接口不存在或未启用")
+	}
+	p, _ := netip.ParsePrefix(d.GatewayCIDR)
+	all, err := net.Interfaces()
+	if err != nil {
+		return errors.New("无法核对 OpenWrt 本机地址")
+	}
+	same := false
+	for _, inf := range all {
+		addrs, err := inf.Addrs()
+		if err != nil {
+			return errors.New("无法读取 OpenWrt 本机地址")
+		}
+		for _, a := range addrs {
+			network, err := netip.ParsePrefix(a.String())
+			if err != nil || !network.Addr().Is4() {
+				continue
+			}
+			if network.Addr() == p.Addr() {
+				return errors.New("专用网关与 OpenWrt 本机地址冲突")
+			}
+			if inf.Index == bridge.Index && network.Masked() == p.Masked() {
+				same = true
+			}
+		}
+	}
+	if !same {
+		return errors.New("专用网关前缀必须与选中的 OpenWrt 局域网接口一致")
+	}
+	return nil
+}
+
+type linuxInstance struct {
+	driver   *linuxBackend
+	device   model.StrictDevice
+	ns, file string
+	proc     *exec.Cmd
+	done     <-chan struct{}
+}
+
+func (x *linuxInstance) run(ctx context.Context, input, path string, args ...string) ([]byte, error) {
+	full := []string{"netns", "exec", x.ns, path}
+	return command(ctx, input, x.driver.ip, append(full, args...)...)
+}
+
+func (b *linuxBackend) Start(ctx context.Context, d model.StrictDevice, cfg kernelConfig) (instance, error) {
+	if !idPattern.MatchString(d.ID) {
+		return nil, errors.New("独立实例标识无效")
+	}
+	if err := checkBridge(d); err != nil {
+		return nil, err
+	}
+	ns := "wfsp-" + d.ID
+	dir := filepath.Join(b.run, d.ID)
+	x := &linuxInstance{driver: b, device: d, ns: ns, file: filepath.Join(dir, "config.json")}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, errors.New("无法创建独立内核运行目录")
+	}
+	if err := writeSecret(x.file, cfg.json, 0600); err != nil {
+		return nil, errors.New("无法保存独立内核配置")
+	}
+	cleanup := true
+	created := false
+	defer func() {
+		if cleanup {
+			if created {
+				x.Close(context.Background())
+			} else {
+				_ = os.Remove(x.file)
+			}
+		}
+	}()
+	// The name is derived from an ID allocated by this module. On a panel
+	// restart remove a stale handle only when no process is using it.
+	pids, err := command(ctx, "", b.ip, "netns", "pids", ns)
+	if err == nil && strings.TrimSpace(string(pids)) != "" {
+		return nil, errors.New("独立实例的旧内核还在退出，请稍后重试")
+	}
+	_, _ = command(ctx, "", b.ip, "netns", "delete", ns)
+	if _, err := command(ctx, "", b.ip, "netns", "add", ns); err != nil {
+		return nil, errors.New("无法创建独立网络命名空间；请检查 ip-full 和内核支持")
+	}
+	created = true
+	rules, err := instanceRules(d, cfg.first, cfg.port)
+	if err != nil {
+		return nil, err
+	}
+	for _, kv := range []string{"net.ipv4.ip_forward=0", "net.ipv4.conf.all.rp_filter=0", "net.ipv4.conf.default.rp_filter=0"} {
+		if _, err := x.run(ctx, "", b.sysctl, "-qw", kv); err != nil {
+			return nil, errors.New("无法设置命名空间的禁止路由转发选项")
+		}
+	}
+	// Linux images without IPv6 do not expose these sysctls; nft still drops IPv6 inputs/outputs.
+	_, _ = x.run(ctx, "", b.sysctl, "-qw", "net.ipv6.conf.all.disable_ipv6=1", "net.ipv6.conf.default.disable_ipv6=1")
+	if _, err := x.run(ctx, rules, b.nft, "-f", "-"); err != nil {
+		return nil, errors.New("无法载入独立 nftables 规则；请检查 kmod-nft-tproxy")
+	}
+	// Keep the dedicated gateway down until the namespace is sealed.
+	setup := [][]string{
+		{"link", "add", "link", d.Interface, "name", "wfslan", "address", gatewayMAC(d.ID), "netns", ns, "type", "macvlan", "mode", "bridge"},
+		{"-n", ns, "link", "set", "lo", "up"},
+		{"-n", ns, "addr", "add", d.GatewayCIDR, "dev", "wfslan"},
+		{"-n", ns, "-4", "route", "add", "local", "default", "dev", "lo", "table", "100"},
+		{"-n", ns, "-4", "rule", "add", "pref", "100", "fwmark", "1", "lookup", "100"},
+		{"-n", ns, "link", "set", "wfslan", "up"},
+		{"-n", ns, "-4", "route", "add", "default", "via", d.Upstream, "dev", "wfslan"},
+	}
+	for i, args := range setup {
+		if _, err := command(ctx, "", b.ip, args...); err != nil {
+			return nil, fmt.Errorf("无法配置独立网关（步骤 %d）；请核对网桥、macvlan 和策略路由支持", i+1)
+		}
+	}
+	if _, err := x.run(ctx, "", b.bin, "check", "-c", x.file, "-D", dir, "--disable-color"); err != nil {
+		return nil, errors.New("独立内核拒绝配置；设备保持阻断")
+	}
+	// This process deliberately does not use Manager.launchWithFallback.
+	x.proc = exec.Command(b.ip, "netns", "exec", ns, b.bin, "run", "-c", x.file, "-D", dir, "--disable-color")
+	x.proc.Stdout, x.proc.Stderr = io.Discard, io.Discard
+	x.proc.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := x.proc.Start(); err != nil {
+		return nil, errors.New("启动独立内核失败；设备保持阻断")
+	}
+	done := make(chan struct{})
+	x.done = done
+	go func() {
+		defer close(done)
+		_ = x.proc.Wait()
+	}()
+	cleanup = false
+	return x, nil
+}
+
+func (x *linuxInstance) Alive() bool {
+	if x.done == nil {
+		return false
+	}
+	select {
+	case <-x.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (x *linuxInstance) Lease(ctx context.Context, open bool) error {
+	input, err := leaseRules(x.device.IP, open)
+	if err != nil {
+		return err
+	}
+	if _, err = x.run(ctx, input, x.driver.nft, "-f", "-"); err != nil {
+		return errors.New("无法更新独立防火墙放行；停止该实例")
+	}
+	return nil
+}
+
+func (x *linuxInstance) Check(ctx context.Context, reportIP bool) (string, error) {
+	mode := "check"
+	if reportIP {
+		mode = "exit-ip"
+	}
+	out, err := x.run(ctx, "", x.driver.self, "strict-proxy-local", mode)
+	if err != nil {
+		return "", errors.New("指定出口或防泄漏 DNS 健康检查未通过")
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func (x *linuxInstance) Online(ctx context.Context) bool {
+	out, err := command(ctx, "", x.driver.ip, "-j", "-n", x.ns, "-4", "neigh", "show", "to", x.device.IP, "dev", "wfslan")
+	var neighbors []struct {
+		MAC   string   `json:"lladdr"`
+		State []string `json:"state"`
+	}
+	if err != nil || json.Unmarshal(out, &neighbors) != nil {
+		return false
+	}
+	return slices.ContainsFunc(neighbors, func(n struct {
+		MAC   string   `json:"lladdr"`
+		State []string `json:"state"`
+	}) bool {
+		return strings.EqualFold(n.MAC, x.device.MAC) && slices.Contains(n.State, "REACHABLE")
+	})
+}
+
+func (x *linuxInstance) Connections(ctx context.Context) ([]model.StrictDeviceConnection, error) {
+	out, err := x.run(ctx, "", x.driver.self, "strict-proxy-local", "connections")
+	var records []model.StrictDeviceConnection
+	if err != nil || json.Unmarshal(out, &records) != nil {
+		return nil, errors.New("该设备的独立连接表暂不可用")
+	}
+	return records, nil
+}
+
+func (x *linuxInstance) Close(ctx context.Context) {
+	if err := x.Lease(ctx, false); err != nil {
+		// Removing the interface also cuts the gateway if the nft update failed.
+		_, _ = command(ctx, "", x.driver.ip, "-n", x.ns, "link", "set", "wfslan", "down")
+	}
+	if x.Alive() {
+		_ = x.proc.Process.Kill()
+		select {
+		case <-x.done:
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+	_, _ = command(ctx, "", x.driver.ip, "netns", "delete", x.ns)
+	_ = os.Remove(x.file)
+}

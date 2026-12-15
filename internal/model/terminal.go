@@ -63,4 +63,6 @@ type LanClient struct {
 	Mode TerminalMode `json:"mode,omitempty"`
 	// ExitName Mode 为 exit 时出口的显示名。
 	ExitName string `json:"exitName,omitempty"`
+	// StrictDeviceID 严格设备只走独立网关，其状态在严格代理设备列表查看。
+	StrictDeviceID string `json:"strictDeviceId,omitempty"`
 }

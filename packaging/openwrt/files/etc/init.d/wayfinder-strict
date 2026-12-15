@@ -1,0 +1,24 @@
+#!/bin/sh /etc/rc.common
+# Restore the block-only host firewall from internal flash, before LAN startup.
+# Stopping or reloading the panel never removes this table.
+START=18
+STOP=89
+
+FILE=/etc/wayfinder-strict.nft
+
+start() {
+	[ -e "$FILE" ] || return 0
+	if ! command -v nft >/dev/null 2>&1 || ! nft -f "$FILE"; then
+		logger -t wayfinder-strict -p daemon.err '无法恢复严格代理的本地阻断，请保持爱快侧防直连并检查 nftables'
+		return 1
+	fi
+}
+
+reload() {
+	start
+}
+
+stop() {
+	# The independent block is removed per device only after explicit confirmation.
+	return 0
+}

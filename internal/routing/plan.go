@@ -21,7 +21,7 @@ import (
 // 本文件是 route.rules 的「计划」:生成配置(route.go)与推算(Explain)都从同一份计划出发,
 // 保证两边的规则顺序与匹配条件一致。顺序固定为:
 //
-//	嗅探 → 劫持 DNS(dns-in 入站 / dns 协议)→ 私有目标直连 → NTP 直连 → 终端策略 → 屏蔽 QUIC → 进内核端口
+//	严格设备误入阻断 → 嗅探 → 劫持 DNS(dns-in 入站 / dns 协议)→ 私有目标直连 → NTP 直连 → 终端策略 → 屏蔽 QUIC → 进内核端口
 //	→ 直连名单 → 目标分流条目 → 兜底出口
 
 // ntpPort NTP 对时的 UDP 端口。
@@ -31,6 +31,7 @@ type ruleKind int
 
 const (
 	kindSniff ruleKind = iota
+	kindStrict
 	kindHijack
 	kindPrivate
 	kindNTP
@@ -105,6 +106,16 @@ func buildPlan(ctx context.Context, in *kconfig.Input) (*routePlan, error) {
 	direct := model.ExitRef{Kind: model.RefDirect}
 	reject := model.ExitRef{Kind: model.RefReject}
 
+	// 严格设备只准走自己的隔离网关。误进普通内核时在任何 DNS/私网/分流例外之前拒绝。
+	for _, d := range doc.StrictDevices {
+		conds := terminalConds(model.TerminalMatch{IPs: []string{d.IP}, MACs: []string{d.MAC}}, nil)
+		if len(conds) == 0 {
+			continue
+		}
+		p.neighbor = p.neighbor || d.MAC != ""
+		p.rules = append(p.rules, plannedRule{kind: kindStrict, conds: conds, source: model.RuleFromTerminal,
+			id: d.ID, name: d.Name, tag: kconfig.TagReject, act: actReject, exit: reject})
+	}
 	p.rules = append(p.rules, plannedRule{kind: kindSniff, act: actSniff})
 	if doc.Kernel.DNSInboundPort > 0 {
 		p.rules = append(p.rules, plannedRule{kind: kindHijack, act: actHijackDNS, source: model.RuleFromTarget,

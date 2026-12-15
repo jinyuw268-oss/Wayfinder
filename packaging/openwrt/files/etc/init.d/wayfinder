@@ -165,7 +165,7 @@ wf_zonename() {
 }
 
 start_service() {
-	local enabled port data_mount mount_wait log_level data_real mp tz
+	local enabled port data_mount mount_wait log_level data_real mp tz strict=0
 	config_load wayfinder
 	config_get enabled main enabled 1
 	config_get port main port 2026
@@ -214,11 +214,15 @@ start_service() {
 	tz="$(wf_zonename)"
 	procd_open_instance
 	procd_set_param command "$WF_PROG" serve --listen ":$port" --data "$WF_DATA" --run "$WF_RUN" --kernel-bin "$WF_BIN/kernel"
-	# procd_set_param env 写两次时后一次覆盖前一次,TZ 与 WAYFINDER_LOG 写在同一条里
+	# 安装但未启用独立开机阻断时，面板不接管严格设备。
+	if [ -x /etc/init.d/wayfinder-strict ] && [ -L /etc/rc.d/S18wayfinder-strict ]; then
+		strict=1
+	fi
+	# procd_set_param env 写两次时后一次覆盖前一次。
 	if [ -n "$tz" ]; then
-		procd_set_param env WAYFINDER_LOG="$log_level" TZ="$tz"
+		procd_set_param env WAYFINDER_LOG="$log_level" TZ="$tz" WAYFINDER_STRICT_GUARD="$strict"
 	else
-		procd_set_param env WAYFINDER_LOG="$log_level"
+		procd_set_param env WAYFINDER_LOG="$log_level" WAYFINDER_STRICT_GUARD="$strict"
 	fi
 	procd_set_param respawn 3600 5 5
 	procd_set_param term_timeout 10

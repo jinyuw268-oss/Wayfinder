@@ -35,6 +35,8 @@ var formatUpgrades = map[int]upgradeStep{}
 // (与存储实现对数据文件做的迁移相对应)。
 var schemaUpgrades = map[int]upgradeStep{
 	1: func(parts map[string]jsontext.Value) error { return settings.UpgradeSchema1(parts) },
+	// 严格设备与本机网络拓扑绑定，不导出或自动恢复；其余备份部分形状不变。
+	2: func(parts map[string]jsontext.Value) error { parts[keySchemaVersion] = jsontext.Value("3"); return nil },
 }
 
 // upgrade 从第 from 版逐版升级到第 to 版;缺少某一步时回 bad_request。

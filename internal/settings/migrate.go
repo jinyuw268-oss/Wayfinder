@@ -4,7 +4,7 @@ package settings
 //
 // migrations[v] 把结构版本 v 的文件内容改写为 v+1(包括把 schemaVersion 改成 v+1)。打开存储时若文件的
 // schemaVersion 低于当前 SchemaVersion,按版本逐级执行,升级前把原文件另存为 settings.json.v<旧版本>.bak,
-// 升级结果随即写回 settings.json。当前结构版本为 2:从 1 升级时补线路标记、缺省常用网站,
+// 升级结果随即写回 settings.json。当前结构版本为 3:从 2 升级时保留原设置、补空的严格设备列表；从 1 升级时补线路标记、缺省常用网站,
 // 并把「从节点名识别倍率」设为开。document.go 里的 SchemaVersion 再递增时,在这里补上对应版本的迁移
 // (新增部分的出厂默认值用 ApplyDefaults 填,已有的用户数据保持不动)。
 
@@ -18,6 +18,7 @@ import (
 
 func init() {
 	migrations[1] = migrateV1
+	migrations[2] = migrateV2
 }
 
 // migration 把一个结构版本的文件内容改写为下一个版本。
@@ -124,4 +125,15 @@ func UpgradeSchema1(parts map[string]jsontext.Value) error {
 	}
 	parts["schemaVersion"] = ver
 	return nil
+}
+
+// migrateV2 不从旧结构启用新的安全敏感设置。
+func migrateV2(raw []byte) ([]byte, error) {
+	var parts map[string]jsontext.Value
+	if err := json.Unmarshal(raw, &parts); err != nil || parts == nil {
+		return nil, fmt.Errorf("不是对象")
+	}
+	parts["schemaVersion"] = jsontext.Value("3")
+	parts["strictDevices"] = jsontext.Value("[]")
+	return json.Marshal(parts, json.Deterministic(true))
 }

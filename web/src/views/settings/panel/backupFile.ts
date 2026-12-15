@@ -27,7 +27,7 @@ const scopeKeys: readonly (keyof BackupScope)[] = ['subscriptions', 'chains', 't
 /** 备份 settings 里记录设置结构版本的键,不是设置的一部分。 */
 const SCHEMA_KEY = 'schemaVersion'
 
-type BackupPart = Exclude<SettingsSection, 'auth'>
+type BackupPart = Exclude<SettingsSection, 'auth' | 'strictDevices'>
 
 /** 备份各部分的名称,也是列出时的顺序;不认识的键原样显示,排在后面。 */
 const partLabels: Record<BackupPart, string> = {

@@ -110,7 +110,8 @@ const rowKey = (c: LanClient) => `${c.ip}|${c.mac ?? ''}`
                   </td>
                   <td data-card="split" data-label="当前生效">
                     <span class="wf-card-only">当前生效</span>
-                    <span v-if="c.policyId" class="clients__effect">
+                    <span v-if="c.strictDeviceId" class="clients__effect">严格代理设备：{{ c.policyName }}</span>
+                    <span v-else-if="c.policyId" class="clients__effect">
                       <span class="clients__policy">{{ c.policyName || c.policyId }}</span>
                       <span v-if="c.mode" class="wf-tag" :class="modeTagClass(c.mode)">{{
                         terminalMode[c.mode].label
@@ -121,6 +122,7 @@ const rowKey = (c: LanClient) => `${c.ip}|${c.mac ?? ''}`
                   </td>
                   <td class="clients__op" data-card="quiet" data-label="操作">
                     <button
+                      v-if="!c.strictDeviceId"
                       type="button"
                       class="wf-btn wf-btn--sm"
                       :aria-label="`为它新建策略：${c.hostname || c.ip}`"

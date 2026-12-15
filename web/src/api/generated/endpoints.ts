@@ -94,6 +94,11 @@ export const endpoints = {
   terminalsDelete: { method: 'DELETE', path: '/terminals/{id}', absolute: false, access: 'protected', stream: false, summary: "删除终端策略" },
   terminalsReorder: { method: 'PUT', path: '/terminals/order', absolute: false, access: 'protected', stream: false, summary: "终端策略排序（即优先级）" },
   lanClients: { method: 'GET', path: '/terminals/clients', absolute: false, access: 'protected', stream: false, summary: "局域网终端及其生效策略" },
+  strictDevicesList: { method: 'GET', path: '/strict-devices', absolute: false, access: 'protected', stream: false, summary: "严格设备与独立阻断状态" },
+  strictDevicesCreate: { method: 'POST', path: '/strict-devices', absolute: false, access: 'protected', stream: false, summary: "添加严格设备，先装防火墙" },
+  strictDevicesUpdate: { method: 'PUT', path: '/strict-devices/{id}', absolute: false, access: 'protected', stream: false, summary: "修改严格设备出口及校验" },
+  strictDevicesAction: { method: 'POST', path: '/strict-devices/{id}/action', absolute: false, access: 'protected', stream: false, summary: "暂停、恢复、检测或确认解除保护" },
+  strictDevicesConnections: { method: 'GET', path: '/strict-devices/{id}/connections', absolute: false, access: 'protected', stream: false, summary: "严格设备的独立内核连接" },
   chainsList: { method: 'GET', path: '/chains', absolute: false, access: 'protected', stream: false, summary: "链式代理列表" },
   chainsCreate: { method: 'POST', path: '/chains', absolute: false, access: 'protected', stream: false, summary: "新增链式代理" },
   chainsUpdate: { method: 'PUT', path: '/chains/{id}', absolute: false, access: 'protected', stream: false, summary: "修改链式代理" },
@@ -503,6 +508,31 @@ export function terminalsReorder(body: T.OrderRequest, signal?: AbortSignal): Pr
 /** 局域网终端及其生效策略 */
 export function lanClients(signal?: AbortSignal): Promise<T.LanClient[]> {
   return request<T.LanClient[]>('GET', '/terminals/clients', { signal })
+}
+
+/** 严格设备与独立阻断状态 */
+export function strictDevicesList(signal?: AbortSignal): Promise<T.StrictDeviceList> {
+  return request<T.StrictDeviceList>('GET', '/strict-devices', { signal })
+}
+
+/** 添加严格设备，先装防火墙 */
+export function strictDevicesCreate(body: T.StrictDeviceInput, signal?: AbortSignal): Promise<T.StrictDeviceStatus> {
+  return request<T.StrictDeviceStatus>('POST', '/strict-devices', { body, signal })
+}
+
+/** 修改严格设备出口及校验 */
+export function strictDevicesUpdate(id: string, body: T.StrictDeviceChange, signal?: AbortSignal): Promise<T.StrictDeviceStatus> {
+  return request<T.StrictDeviceStatus>('PUT', `/strict-devices/${encodeURIComponent(id)}`, { body, signal })
+}
+
+/** 暂停、恢复、检测或确认解除保护 */
+export function strictDevicesAction(id: string, body: T.StrictActionRequest, signal?: AbortSignal): Promise<T.StrictDeviceStatus> {
+  return request<T.StrictDeviceStatus>('POST', `/strict-devices/${encodeURIComponent(id)}/action`, { body, signal })
+}
+
+/** 严格设备的独立内核连接 */
+export function strictDevicesConnections(id: string, signal?: AbortSignal): Promise<T.StrictDeviceConnection[]> {
+  return request<T.StrictDeviceConnection[]>('GET', `/strict-devices/${encodeURIComponent(id)}/connections`, { signal })
 }
 
 /** 链式代理列表 */

@@ -1,0 +1,3 @@
+/etc/wayfinder-strict.nft
+/etc/init.d/wayfinder-strict
+/etc/rc.d/S18wayfinder-strict
