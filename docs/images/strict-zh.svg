@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="600" viewBox="0 0 1440 600" role="img">
+<title>严格代理设备的正常路径与故障阻断</title>
+<defs><linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#0b1936"/><stop offset="1" stop-color="#142f5b"/></linearGradient></defs>
+<rect x="0" y="0" width="1440" height="600" rx="22" fill="url(#bg)" />
+<path d="M920 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M948 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M976 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1004 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1032 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1060 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1088 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1116 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1144 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1172 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1200 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1228 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1256 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<path d="M1284 0q80 110 450 130t210 190" fill="none" stroke="#4482c2" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".23"/>
+<text x="58" y="75" font-size="41" font-weight="700" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" fill="#f4f8ff" >严格代理 · 固定两跳链路</text>
+<text x="60" y="122" font-size="24" font-weight="400" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" fill="#b7caea" >只有完整线路通过验证，受保护设备才能联网。</text>
+<rect x="55" y="200" width="159" height="58" rx="29" fill="#143c43" />
+<circle cx="82" cy="229" r="6" fill="#53e1b1" />
+<text x="143" y="237" font-size="23" font-weight="700" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#53e1b1" >已验证</text>
+<path d="M361 231 L481 231" stroke="#53e1b1" stroke-width="3.5" />
+<path d="M476 222 L486 231 l-10 9" fill="none" stroke="#53e1b1" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="304" cy="231" r="41" fill="#112b4c" stroke="#53e1b1" stroke-width="2"/>
+<g transform="translate(284 211) scale(1.6666666666666667)" >
+<path d="M4 5h16v12H4z M2 20h20" fill="none" stroke="#53e1b1" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="304" y="312" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#f4f8ff" >受保护设备</text>
+<path d="M605 231 L725 231" stroke="#88afff" stroke-width="3.5" />
+<path d="M720 222 L730 231 l-10 9" fill="none" stroke="#88afff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="548" cy="231" r="41" fill="#1b3b79" stroke="#88afff" stroke-width="2"/>
+<g transform="translate(528 211) scale(1.6666666666666667)" >
+<path d="M3 13h18v7H3z M6 13V5 M18 13V5 M6 16.5h1 M10 16.5h1 M15 16.5h3" fill="none" stroke="#88afff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="548" y="312" font-size="23" font-weight="600" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#f4f8ff" >OpenWrt</text>
+<path d="M849 231 L969 231" stroke="#53e1b1" stroke-width="3.5" />
+<path d="M964 222 L974 231 l-10 9" fill="none" stroke="#53e1b1" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="792" cy="231" r="41" fill="#112b4c" stroke="#53e1b1" stroke-width="2"/>
+<g transform="translate(772 211) scale(1.6666666666666667)" >
+<path d="M4 3h16v7H4z M4 14h16v7H4z M7 6.5h1 M7 17.5h1 M12 6.5h5 M12 17.5h5" fill="none" stroke="#53e1b1" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="792" y="312" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#f4f8ff" >入口 A</text>
+<path d="M1093 231 L1213 231" stroke="#53e1b1" stroke-width="3.5" />
+<path d="M1208 222 L1218 231 l-10 9" fill="none" stroke="#53e1b1" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="1036" cy="231" r="41" fill="#112b4c" stroke="#53e1b1" stroke-width="2"/>
+<g transform="translate(1016 211) scale(1.6666666666666667)" >
+<path d="M4 3h16v7H4z M4 14h16v7H4z M7 6.5h1 M7 17.5h1 M12 6.5h5 M12 17.5h5" fill="none" stroke="#53e1b1" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="1036" y="312" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#f4f8ff" >出口 B</text>
+<circle cx="1280" cy="231" r="41" fill="#112b4c" stroke="#53e1b1" stroke-width="2"/>
+<g transform="translate(1260 211) scale(1.6666666666666667)" >
+<path d="M22 12a10 10 0 11-20 0 10 10 0 1120 0 M2 12h20 M12 2c-6 4-6 16 0 20 6-4 6-16 0-20" fill="none" stroke="#53e1b1" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="1280" y="312" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#f4f8ff" >目标网站</text>
+<rect x="55" y="370" width="159" height="58" rx="29" fill="#493040" />
+<circle cx="82" cy="399" r="6" fill="#ffa78c" />
+<text x="143" y="407" font-size="23" font-weight="700" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#ffa78c" >已阻断</text>
+<path d="M361 401 L481 401" stroke="#ffa78c" stroke-width="3.5" />
+<path d="M476 392 L486 401 l-10 9" fill="none" stroke="#ffa78c" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="304" cy="401" r="41" fill="#112b4c" stroke="#ffa78c" stroke-width="2"/>
+<g transform="translate(284 381) scale(1.6666666666666667)" >
+<path d="M4 5h16v12H4z M2 20h20" fill="none" stroke="#ffa78c" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="304" y="482" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#f4f8ff" >受保护设备</text>
+<path d="M604 401 L651 401" stroke="#ffa78c" stroke-width="3" />
+<path d="M660 391 L680 411" stroke="#ffa78c" stroke-width="4" />
+<path d="M680 391 L660 411" stroke="#ffa78c" stroke-width="4" />
+<path d="M691 401 L731 401" stroke="#506d96" stroke-width="3" stroke-dasharray="7 6"/>
+<circle cx="548" cy="401" r="41" fill="#472c3a" stroke="#ffa78c" stroke-width="2"/>
+<g transform="translate(528 381) scale(1.6666666666666667)" >
+<path d="M5 10h14v11H5z M8 10V7a4 4 0 118 0v3 M12 14v3" fill="none" stroke="#ffa78c" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="548" y="482" font-size="23" font-weight="600" font-family="Segoe UI, Arial, sans-serif" text-anchor="middle" fill="#f4f8ff" >OpenWrt</text>
+<path d="M849 401 L969 401" stroke="#506d96" stroke-width="3.5" stroke-dasharray="8 7"/>
+<path d="M964 392 L974 401 l-10 9" fill="none" stroke="#506d96" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="792" cy="401" r="41" fill="#112b4c" stroke="#7895b8" stroke-width="2"/>
+<g transform="translate(772 381) scale(1.6666666666666667)" >
+<path d="M4 3h16v7H4z M4 14h16v7H4z M7 6.5h1 M7 17.5h1 M12 6.5h5 M12 17.5h5" fill="none" stroke="#7895b8" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="792" y="482" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#7895b8" >入口 A</text>
+<path d="M1093 401 L1213 401" stroke="#506d96" stroke-width="3.5" stroke-dasharray="8 7"/>
+<path d="M1208 392 L1218 401 l-10 9" fill="none" stroke="#506d96" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="1036" cy="401" r="41" fill="#472c3a" stroke="#ffa78c" stroke-width="2"/>
+<g transform="translate(1016 381) scale(1.6666666666666667)" >
+<path d="M4 3h16v7H4z M4 14h16v7H4z M7 6.5h1 M7 17.5h1 M12 6.5h5 M12 17.5h5" fill="none" stroke="#ffa78c" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="1036" y="482" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#ffa78c" >出口 B 离线</text>
+<circle cx="1280" cy="401" r="41" fill="#112b4c" stroke="#7895b8" stroke-width="2"/>
+<g transform="translate(1260 381) scale(1.6666666666666667)" >
+<path d="M22 12a10 10 0 11-20 0 10 10 0 1120 0 M2 12h20 M12 2c-6 4-6 16 0 20 6-4 6-16 0-20" fill="none" stroke="#7895b8" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="1280" y="482" font-size="23" font-weight="600" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="middle" fill="#7895b8" >目标网站</text>
+<path d="M60 520 L1380 520" stroke="#334c71" stroke-width="1.5" />
+<g transform="translate(60 542) scale(1.2916666666666667)" >
+<path d="M12 2L3 6v5q0 7 9 11 9-4 9-11V6z M8 12l3 3 5-6" fill="none" stroke="#88afff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+</g>
+<text x="106" y="567" font-size="23" font-weight="500" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" text-anchor="start" fill="#b7caea" >请先在主路由封锁直连和其他旁路。出口 B 故障时，设备不会退回入口 A 单跳上网。</text>
+</svg>

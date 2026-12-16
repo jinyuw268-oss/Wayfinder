@@ -106,6 +106,10 @@
       "component": "repo-docs"
     },
     {
+      "glob": "docs/images/*.svg",
+      "component": "repo-docs"
+    },
+    {
       "glob": ".gitignore",
       "component": "repo-config"
     },
