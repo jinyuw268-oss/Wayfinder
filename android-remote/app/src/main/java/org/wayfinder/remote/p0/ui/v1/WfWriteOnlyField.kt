@@ -18,11 +18,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import java.time.Instant
 import org.wayfinder.remote.p0.CredentialStageIssue
@@ -41,7 +43,6 @@ internal val CredentialStageIssue.messageId: Int
         CredentialStageIssue.CHANGED -> R.string.wf_stage_changed
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WfWriteOnlyField(
     input: TextFieldState, enabled: Boolean, invalid: Boolean,
@@ -51,6 +52,15 @@ internal fun WfWriteOnlyField(
 ) {
     val label = stringResource(title)
     val errorLabel = if (invalid) stringResource(errorText) else null
+    WfSecureEntry(input, enabled, label, errorLabel, maxLength, focus)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WfSecureEntry(
+    input: TextFieldState, enabled: Boolean, label: String, errorLabel: String?,
+    maxLength: Int, focus: FocusRequester?,
+) {
     Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
     SecureTextField(
         state = input,
@@ -58,13 +68,18 @@ internal fun WfWriteOnlyField(
         modifier = Modifier.fillMaxWidth().heightIn(min = WfV1Size.minTap)
             .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
             .semantics {
+                // The password flag alone does not redact the accessible value. Keep UTF-16
+                // offsets aligned with the editor so selection and replacement still work.
+                val hidden = AnnotatedString("•".repeat(input.text.length))
+                this[SemanticsProperties.EditableText] = hidden
+                this[SemanticsProperties.InputText] = hidden
                 contentDescription = label
                 if (errorLabel != null) error(errorLabel)
             },
         textObfuscationMode = TextObfuscationMode.Hidden,
         inputTransformation = InputTransformation.maxLength(maxLength),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-        isError = invalid,
+        isError = errorLabel != null,
     )
     if (errorLabel != null) Text(
         errorLabel,

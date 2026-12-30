@@ -357,6 +357,17 @@ function denialList(items) {
     '\n',
   )
 }
+function routerFingerprint(pin, source) {
+  const valid = typeof pin === 'string' && /^[a-f0-9]{64}$/.test(pin)
+  const value = valid ? pin : '未核实'
+  const lines =
+    source === 'reset' ? ['新路由器指纹 ' + value] : ['启动时配置的身份指纹 ' + value, '重置后可能仍是旧指纹。']
+  lines.push('请在路由器本机核对指纹。', '/usr/libexec/wayfinder-remote-owner/wayfinder-remote product-pin')
+  if (source === 'reset' && valid) {
+    lines.push('核对一致后再改配置。', '更新 owner.json 的 pin。', '重启主服务，自检后重新配对。')
+  }
+  return { valid, text: lines.join('\n') }
+}
 function resultText(action, result) {
   switch (action) {
     case 'devices':
@@ -379,8 +390,6 @@ function resultText(action, result) {
         '公钥请求与手机登录、连接器就绪分别检查。请另用手机在外部网络核对访问。',
       ].join('\n')
     }
-    case 'reset':
-      return '新路由器指纹 ' + result.pin + '\n请核对并更新本机配置，重启后重新配对。'
     case 'rotateRecovery':
       return '恢复材料 ' + result.code + '\n请离线保存，再确认已保存。'
     case 'recoveryStatus': {
@@ -466,7 +475,7 @@ function diagnostics(result) {
     '身份存储可用空间 ' + (result.freeMiB == null ? '未核实' : result.freeMiB + ' MiB'),
     '管理域名 ' + (result.origin ?? '未配置，仅支持手动配对'),
     '路由器 ' + result.router,
-    '身份指纹 ' + result.pin,
+    routerFingerprint(result.pin, 'diagnostics').text,
     'Access 颁发方 ' + (result.issuer || '未核实'),
     '应用受众 ' + (result.audience || '未核实'),
     '可授权对象 ' + result.objects.join(', '),
@@ -736,7 +745,11 @@ for (const button of document.querySelectorAll('[data-action]')) {
       } else if (action === 'invite') showInvite(result, report, pairingWindow(response, started))
       else if (action === 'pending') showPending(result, report, pairingWindow(response, started))
       else if (action === 'diagnostics') report(diagnostics(result))
-      else if (action === 'support') {
+      else if (action === 'reset') {
+        const { valid, text } = routerFingerprint(result?.pin, action)
+        report(valid ? button.textContent + '已完成\n' + text : text)
+        if (!valid) return
+      } else if (action === 'support') {
         if (typeof result.text !== 'string' || !result.text || result.text.length > 4096) throw new Error()
         report(result.text)
         if (click === clicks) {
