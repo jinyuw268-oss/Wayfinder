@@ -167,7 +167,7 @@ const rows = computed(() => {
   grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto;
   gap: var(--wf-space-2);
   align-items: center;
-  min-height: 40px;
+  min-height: max(40px, var(--wf-control-height));
 }
 
 .sites__head > span:not(.sites__delay),

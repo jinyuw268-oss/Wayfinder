@@ -28,8 +28,8 @@ const src = computed(
 const loopbackHost = loopbackPageHost()
 
 const unusable = computed(() => {
-  if (props.link.expired) return '这个分享已过期，扫码后取不到内容；修改过期时间后才能再用。'
-  if (!props.link.enabled) return '这个分享已停用，扫码后取不到内容；启用后才能用。'
+  if (props.link.expired) return '这个分享已过期，扫码后取不到内容。修改过期时间后才能再用。'
+  if (!props.link.enabled) return '这个分享已停用，扫码后取不到内容。启用后才能用。'
   return ''
 })
 </script>

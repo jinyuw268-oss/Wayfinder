@@ -126,6 +126,7 @@ const (
 	CapDirectAnswer        KernelCapability = "direct_answer"         // 直连应答在回复前写入放行集
 	CapPassMark            KernelCapability = "pass_mark"             // 透明代理规则识别放行位
 	CapForceSource         KernelCapability = "force_source"          // 直连不进内核时,出口或拒绝策略的来源仍进内核
+	CapExactUID            KernelCapability = "exact_uid"             // 本机输出逐个匹配两个专用服务账户
 )
 
 // EnumValues 供前端类型生成。
@@ -133,7 +134,7 @@ func (KernelCapability) EnumValues() []string {
 	return []string{
 		string(CapHotReplaceOutbounds), string(CapProbeQueue), string(CapMemoryRSS),
 		string(CapExpectedStatus), string(CapHTTPProbe), string(CapDirectAnswer), string(CapPassMark),
-		string(CapForceSource),
+		string(CapForceSource), string(CapExactUID),
 	}
 }
 

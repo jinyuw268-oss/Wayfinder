@@ -4,8 +4,9 @@
   组里一个成员都没有时标出来,并说明这时经它的流量走直连。
 -->
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
+import { usePhoneLayout } from '@/views/shared/usePhoneLayout'
 import { ChevronDown, ChevronRight, LoaderCircle, Lock, Zap } from '@lucide/vue'
 import type { Group, GroupMemberView, GroupView } from '@/api'
 import { groupType, lineColorVar } from '@/styles/semantic'
@@ -143,11 +144,12 @@ const groupProbing = computed(() => props.probeBusy(`group:${props.group.id}`))
 const VIRTUAL_FROM = 12
 const memberScroll = ref<HTMLElement | null>(null)
 const virtualOn = computed(() => props.showAllMembers && membersNow.value.length > VIRTUAL_FROM)
+const narrow = usePhoneLayout()
 const memberVirtualizer = useVirtualizer(
   computed(() => ({
     count: virtualOn.value ? membersNow.value.length : 0,
     getScrollElement: () => memberScroll.value,
-    estimateSize: () => 40,
+    estimateSize: () => (narrow.value ? 44 : 40),
     overscan: 6,
     getItemKey: (i: number) => {
       const member = membersNow.value[i]
@@ -155,6 +157,8 @@ const memberVirtualizer = useVirtualizer(
     },
   })),
 )
+// 方向变化时废弃旧宽度下的行位置，包括滚动区外的成员。
+watch(narrow, () => memberVirtualizer.value.measure())
 const virtualRows = computed(() =>
   memberVirtualizer.value.getVirtualItems().flatMap((item) => {
     const member = membersNow.value[item.index]

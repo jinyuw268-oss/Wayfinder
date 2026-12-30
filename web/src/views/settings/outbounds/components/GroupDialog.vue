@@ -7,8 +7,15 @@ import { computed, ref, useId, watch } from 'vue'
 import { api, groupTypeValues, type Group, type GroupType } from '@/api'
 import WfDialog from '@/components/WfDialog.vue'
 import { groupType } from '@/styles/semantic'
-import { ChoiceCards, SwitchRow, describeError, useAction, useCloseGuard, useRefCatalog } from '@/views/shared'
-import ColorPicker from '@/views/shared/ColorPicker.vue'
+import {
+  OutboundIdentityFields,
+  ChoiceCards,
+  SwitchRow,
+  describeError,
+  useAction,
+  useCloseGuard,
+  useRefCatalog,
+} from '@/views/shared'
 import LanesEditor from './LanesEditor.vue'
 import MembersEditor from './MembersEditor.vue'
 import ProbeFields from './ProbeFields.vue'
@@ -42,7 +49,7 @@ let saved = false
 const typeHelp: Record<GroupType, string> = {
   urltest: '内核定时测速，自动使用延迟最低的成员。',
   selector: '在代理页手选成员。不会自动切换。',
-  failover: '成员分到多个页签，按优先级使用；当前页签不通时切到下一个。',
+  failover: '成员分到多个页签，按优先级使用。当前页签不通时切到下一个。',
 }
 const typeOptions = groupTypeValues.map((v) => ({ value: v, title: groupType[v], desc: typeHelp[v] }))
 
@@ -70,7 +77,7 @@ watch(
       const first = f.lanes[0]
       if (!hasMembers(f.members) && first && hasMembers(first.members)) {
         f.members = cloneMembers(first.members)
-        lanesNote = '已改用第 1 个页签的成员；这种类型不分页签，保存后其余页签不再保留。'
+        lanesNote = '已改用第 1 个页签的成员。这种类型不分页签，保存后其余页签不再保留。'
       } else {
         lanesNote = '这种类型不分页签，保存后页签设置不再保留。'
       }
@@ -132,27 +139,13 @@ const nameError = computed(() => errors.value.name)
     <form :id="`${uid}-form`" class="group-dialog" novalidate @submit.prevent="onSave">
       <section class="group-dialog__section" :aria-labelledby="`${uid}-basic`">
         <h3 :id="`${uid}-basic`" class="group-dialog__heading">基本信息</h3>
-        <div class="wf-field">
-          <label :for="`${uid}-name`" class="wf-field__label">名称</label>
-          <input
-            :id="`${uid}-name`"
-            v-model="form.name"
-            type="text"
-            class="wf-input"
-            autocomplete="off"
-            :aria-invalid="nameError ? 'true' : undefined"
-            :aria-describedby="`${uid}-name-hint${nameError ? ` ${uid}-name-error` : ''}`"
-          />
-          <p :id="`${uid}-name-hint`" class="wf-field__hint">不能与节点、组或链重名。</p>
-          <p v-if="nameError" :id="`${uid}-name-error`" class="wf-field__error">{{ nameError }}</p>
-        </div>
-        <div v-if="form.color !== undefined" class="wf-field">
-          <span class="wf-field__label">线路颜色</span>
-          <p class="wf-field__hint">
-            {{ form.markNumber === undefined ? '编号保存后分配，不能改。' : `编号 ${form.markNumber}，不能改。` }}
-          </p>
-          <ColorPicker v-model="form.color" />
-        </div>
+        <OutboundIdentityFields
+          v-model:name="form.name"
+          v-model:color="form.color"
+          :name-id="`${uid}-name`"
+          :mark-number="form.markNumber"
+          :error="nameError"
+        />
         <ChoiceCards v-model="form.type" legend="类型" :options="typeOptions" />
         <p v-if="typeNote" class="wf-banner group-dialog__note" role="status">{{ typeNote }}</p>
         <SwitchRow

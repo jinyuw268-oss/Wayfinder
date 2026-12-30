@@ -5,6 +5,11 @@ import { onScopeDispose, ref, shallowRef, watch, type Ref, type ShallowRef } fro
 import { ApiError } from '@/api/http'
 import { pageVisible } from './pageVisible'
 
+/** 读取失败后的等待时间，首次失败传 0。 */
+export function retryDelayMs(attempt: number) {
+  return Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))
+}
+
 export interface ResourceOptions {
   /** 立即加载,缺省 true。 */
   immediate?: boolean
@@ -85,7 +90,7 @@ export function useResource<T>(fetcher: (signal: AbortSignal) => Promise<T>, opt
       error.value = e
       stale.value = data.value !== undefined
       if (opts.retry !== false && e.status !== 401) {
-        const ms = Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5))
+        const ms = retryDelayMs(attempt)
         attempt++
         schedule(ms)
         retryInMs.value = ms

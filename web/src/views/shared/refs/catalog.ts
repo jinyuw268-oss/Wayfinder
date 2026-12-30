@@ -139,7 +139,7 @@ function createCatalog(): RefCatalog {
       state: 'missing',
       note: res.error.value
         ? `找不到 id 为 ${ref.id} 的${kindLabel}；${listLabel[ref.kind]}刷新失败，无法确认是否已删除`
-        : `找不到 id 为 ${ref.id} 的${kindLabel}，可能已被删除；用到它的流量会被拒绝，不会改走直连`,
+        : `找不到 id 为 ${ref.id} 的${kindLabel}，可能已被删除。用到它的流量会被拒绝，不会改走直连`,
     }
   }
 

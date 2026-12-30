@@ -70,4 +70,11 @@ const descId = `${inputId}-desc`
 .switch-row__desc {
   font-size: var(--wf-text-sm);
 }
+@media (max-width: 639px) {
+  .switch-row__title label {
+    display: flex;
+    align-items: center;
+    min-height: var(--wf-touch-min);
+  }
+}
 </style>

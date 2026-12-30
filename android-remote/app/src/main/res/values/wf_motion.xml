@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_motion_reduced">减少动效</string>
+    <string name="wf_motion_enabled">已开启</string>
+    <string name="wf_motion_disabled">已关闭</string>
+    <string name="wf_motion_close">关闭面板</string>
+    <string name="wf_motion_busy">正在等待结果</string>
+    <string name="wf_motion_waiting">仍在核对“%1$s”的结果，请勿重复操作。</string>
+    <string name="wf_remaining_seconds">剩余 %1$d 秒</string>
+    <string name="wf_remaining_unknown">剩余时间未知，请重新核对。</string>
+    <string name="wf_remaining_expired">期限已到，请核对最新状态。</string>
+    <string name="wf_motion_saved">已保存动效偏好</string>
+    <string name="wf_maintenance_title_protected_exit">严格终端切换出口</string>
+    <string name="wf_maintenance_title_select_approved_member">选择已批准的组成员</string>
+    <string name="wf_maintenance_title_update_approved_chain">更改已批准的链</string>
+    <string name="wf_maintenance_title_test_chain">检查当前两跳链路</string>
+    <string name="wf_maintenance_title_edit_chain">修改链路的入口与末跳</string>
+    <string name="wf_maintenance_title_refresh_feed">刷新已批准的订阅</string>
+    <string name="wf_maintenance_title_replace_credential">更换已批准的出口凭据</string>
+    <string name="wf_maintenance_title_strict_check">检查已批准的严格出口</string>
+    <string name="wf_maintenance_title_strict_pause">暂停并保持独立阻断</string>
+    <string name="wf_maintenance_title_strict_resume">复核后恢复受保护终端</string>
+</resources>

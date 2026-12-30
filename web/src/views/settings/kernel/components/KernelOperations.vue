@@ -55,7 +55,7 @@ const items: ActionItem[] = [
     icon: Square,
     label: '停止',
     busyLabel: '停止中…',
-    desc: '停止内核，并同时关闭开机自启；停止后透明代理不再生效。',
+    desc: '停止内核，并同时关闭开机自启。停止后透明代理不再生效。',
   },
   {
     action: 'restart',
@@ -69,7 +69,7 @@ const items: ActionItem[] = [
     icon: Upload,
     label: '部署',
     busyLabel: '部署中…',
-    desc: '按当前设置重新生成配置并应用；应用失败时自动回退直连，设备仍能上网。',
+    desc: '按当前设置重新生成配置并应用。应用失败时自动回退直连，设备仍能上网。',
   },
 ]
 

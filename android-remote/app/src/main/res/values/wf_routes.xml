@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_route_numbered">%1$s · 同名第 %2$s 项</string>
+    <string name="wf_route_literal">原名「%1$s」</string>
+    <string name="wf_route_summary">%1$s → %2$s</string>
+    <string name="wf_route_pair_summary">主用 %1$s · 备用 %2$s</string>
+    <string name="wf_route_no_path">尚未提供完整路径</string>
+    <string name="wf_route_missing">未提供</string>
+    <string name="wf_route_path">路径记录</string>
+    <string name="wf_route_pair">主备出口</string>
+    <string name="wf_route_primary">主用</string>
+    <string name="wf_route_backup">备用</string>
+    <string name="wf_route_pair_note">主备顺序不代表正在使用的出口。</string>
+    <string name="wf_route_fixed">固定出口</string>
+    <string name="wf_route_first">入口</string>
+    <string name="wf_route_final">必需末跳</string>
+    <string name="wf_route_intermediate">第 %1$s 跳</string>
+    <string name="wf_route_hop">%1$s · %2$s</string>
+    <string name="wf_route_hop_failed">%1$s · 检查失败</string>
+    <string name="wf_route_last_check">最近出口核验</string>
+    <string name="wf_route_last_latency">最近延迟</string>
+    <string name="wf_route_no_measurement">暂无近期记录</string>
+    <string name="wf_route_milliseconds">%1$s ms</string>
+    <string name="wf_route_observed">延迟和历史路径不能证明当前出口已通过核验。</string>
+    <string name="wf_route_refs">引用终端</string>
+    <string name="wf_route_refs_unreported">服务未提供可核对的引用数量。</string>
+    <string name="wf_route_refs_unresolved">仅有数量。请连接服务，重新读取同一版本的线路和终端。服务也可能未提供引用方。</string>
+    <plurals name="wf_route_member_count">
+        <item quantity="other">%1$s 个节点</item>
+    </plurals>
+    <plurals name="wf_route_refs_total">
+        <item quantity="other">本次记录有 %1$s 台终端引用此线路</item>
+    </plurals>
+    <string name="wf_route_target">目标终端</string>
+    <string name="wf_route_select">选择目标终端</string>
+    <string name="wf_route_reselect">更换目标终端</string>
+    <string name="wf_route_close">关闭</string>
+    <string name="wf_route_pending">重新读取获准的终端后可以选路。</string>
+    <string name="wf_route_no_terminals">当前没有获准的终端。</string>
+    <string name="wf_route_gone">原终端已不在列表中，请重新选择。</string>
+    <string name="wf_route_paused">终端已暂停。请在终端详情查看可用操作。</string>
+    <string name="wf_route_local_pair">主备出口需在可信本机核对，不能在此切换。</string>
+    <string name="wf_route_search_targets">搜索终端别名</string>
+    <string name="wf_route_search_choices">搜索出口别名</string>
+    <string name="wf_route_search_empty">没有匹配的别名</string>
+    <string name="wf_route_search_reset">清除搜索</string>
+    <string name="wf_route_current">当前出口</string>
+    <string name="wf_route_approved">获准出口</string>
+    <string name="wf_route_limited">暂不可试用</string>
+    <string name="wf_route_limited_note">未获试用许可，或出口别名无法区分。仍可只读预检。</string>
+    <string name="wf_route_preview_scope">预检只查看对目标终端的影响。当前路径在核对并确认试用前保持不变。</string>
+    <string name="wf_route_preview_only">可只读预检已批准的出口。预检不会改变当前路径。</string>
+    <string name="wf_route_preview">预检 %1$s</string>
+    <string name="wf_route_alias_note">同名编号只用于区分本次列表中的项目，请在预检时再次核对目标。</string>
+    <string name="wf_route_approval_changed">许可或目标已变化，请重新读取出口。</string>
+</resources>

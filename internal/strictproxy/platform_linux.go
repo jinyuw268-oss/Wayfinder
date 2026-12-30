@@ -112,11 +112,20 @@ func checkBridge(d model.StrictDevice) error {
 }
 
 type linuxInstance struct {
-	driver   *linuxBackend
-	device   model.StrictDevice
-	ns, file string
-	proc     *exec.Cmd
-	done     <-chan struct{}
+	atomicPlane   *nativePairPlane
+	atomicUntil   time.Time
+	atomicRetired bool
+	atomicConfig  os.FileInfo
+	// Immutable optional read side of this exact held child. The .8 kernel
+	// may provide a live snapshot; missing evidence is never synthesized.
+	appliedDomain linuxAppliedDomainReader
+	terminalDNS   *terminalObserver
+	fixed         *linuxRoundAuthority
+	driver        *linuxBackend
+	device        model.StrictDevice
+	ns, file      string
+	proc          *exec.Cmd
+	done          <-chan struct{}
 }
 
 func (x *linuxInstance) run(ctx context.Context, input, path string, args ...string) ([]byte, error) {
@@ -124,48 +133,122 @@ func (x *linuxInstance) run(ctx context.Context, input, path string, args ...str
 	return command(ctx, input, x.driver.ip, append(full, args...)...)
 }
 
+func activeFixedAuthority(ctx context.Context, d model.StrictDevice) *linuxRoundAuthority {
+	source, _ := ports.Use[LocalRoundAuthority](ctx)
+	root, _ := source.(*linuxRoundAuthority)
+	return root.forDevice(d.ID, string(d.Exit.Kind)+":"+d.Exit.ID)
+}
+
 func (b *linuxBackend) Start(ctx context.Context, d model.StrictDevice, cfg kernelConfig) (instance, error) {
-	if !idPattern.MatchString(d.ID) {
+	rules, err := instanceRules(d, cfg.first, cfg.port)
+	if err != nil {
+		return nil, err
+	}
+	auth := activeFixedAuthority(ctx, d)
+	if auth != nil {
+		if auth.p.UseAtomicLease {
+			if pairDeviceCapability() != nil || !cfg.first.Is4() || cfg.port == 0 {
+				return nil, errPairKernelUnsupported
+			}
+			// Only the lease hooks change. Keep exactly this single first hop.
+			rules, err = instanceFirewall(d, fmt.Sprintf("  ip daddr %s meta l4proto { tcp, udp } th dport %d counter accept\n", cfg.first, cfg.port), true)
+			if err != nil {
+				return nil, err
+			}
+		}
+		cfg.json, err = auth.compile(cfg.json)
+		if err != nil {
+			return nil, err
+		}
+	}
+	inst, err := b.startSealed(ctx, d, cfg.json, "wfsp-"+d.ID, rules, cfg.domainInstall)
+	if err != nil {
+		return nil, err
+	}
+	x := inst.(*linuxInstance)
+	x.fixed = auth
+	if auth != nil && auth.p.UseAtomicLease {
+		if err = x.bindAtomicLease(ctx); err != nil {
+			c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			x.Close(c)
+			return nil, err
+		}
+	}
+	return inst, nil
+}
+func (b *linuxBackend) startSealed(ctx context.Context, d model.StrictDevice, raw []byte, ns, rules string, install ...*domainLaunchExpectation) (instance, error) {
+	if (ns != "wfsp-"+d.ID && ns != "wfpp-"+d.ID) || !idPattern.MatchString(d.ID) {
 		return nil, errors.New("独立实例标识无效")
 	}
 	if err := checkBridge(d); err != nil {
 		return nil, err
 	}
-	ns := "wfsp-" + d.ID
 	dir := filepath.Join(b.run, d.ID)
-	x := &linuxInstance{driver: b, device: d, ns: ns, file: filepath.Join(dir, "config.json")}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, errors.New("无法创建独立内核运行目录")
+	pair := ns == "wfpp-"+d.ID
+	if pair {
+		dir = filepath.Join(b.run, "pair", d.ID)
 	}
-	if err := writeSecret(x.file, cfg.json, 0600); err != nil {
-		return nil, errors.New("无法保存独立内核配置")
+	x := &linuxInstance{driver: b, device: d, ns: ns, file: filepath.Join(dir, "config.json")}
+	// Choose the fixed observer before Start, when we can still hand the
+	// child a private descriptor. A regular settings change cannot opt in.
+	if !pair {
+		x.fixed = activeFixedAuthority(ctx, d)
 	}
 	cleanup := true
 	created := false
-	defer func() {
-		if cleanup {
-			if created {
-				x.Close(context.Background())
-			} else {
-				_ = os.Remove(x.file)
-			}
+	if pair {
+		removeOwned, err := preparePairConfig(dir, raw, writeSecretOwned)
+		if err != nil {
+			return nil, errors.New("无法保存专用实例配置")
 		}
-	}()
+		defer func() {
+			if cleanup {
+				if created {
+					x.closeNetwork(context.Background())
+				}
+				removeOwned()
+			}
+		}()
+	} else {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return nil, errors.New("无法创建独立内核运行目录")
+		}
+		var err error
+		if x.fixed != nil && x.fixed.p.UseAtomicLease {
+			x.atomicConfig, err = writeSecretOwned(x.file, raw, 0600, true)
+			if err != nil {
+				x.removeConfig()
+			}
+		} else {
+			err = writeSecret(x.file, raw, 0600)
+		}
+		if err != nil {
+			return nil, errors.New("无法保存独立内核配置")
+		}
+		defer func() {
+			if cleanup {
+				if created {
+					x.Close(context.Background())
+				} else {
+					x.removeConfig()
+				}
+			}
+		}()
+	}
 	// The name is derived from an ID allocated by this module. On a panel
 	// restart remove a stale handle only when no process is using it.
-	pids, err := command(ctx, "", b.ip, "netns", "pids", ns)
-	if err == nil && strings.TrimSpace(string(pids)) != "" {
-		return nil, errors.New("独立实例的旧内核还在退出，请稍后重试")
+	if !pair {
+		pids, err := command(ctx, "", b.ip, "netns", "pids", ns)
+		if err == nil && strings.TrimSpace(string(pids)) != "" {
+			return nil, errors.New("独立实例的旧内核还在退出，请稍后重试")
+		}
+		_, _ = command(ctx, "", b.ip, "netns", "delete", ns)
 	}
-	_, _ = command(ctx, "", b.ip, "netns", "delete", ns)
 	if _, err := command(ctx, "", b.ip, "netns", "add", ns); err != nil {
 		return nil, errors.New("无法创建独立网络命名空间；请检查 ip-full 和内核支持")
 	}
 	created = true
-	rules, err := instanceRules(d, cfg.first, cfg.port)
-	if err != nil {
-		return nil, err
-	}
 	for _, kv := range []string{"net.ipv4.ip_forward=0", "net.ipv4.conf.all.rp_filter=0", "net.ipv4.conf.default.rp_filter=0"} {
 		if _, err := x.run(ctx, "", b.sysctl, "-qw", kv); err != nil {
 			return nil, errors.New("无法设置命名空间的禁止路由转发选项")
@@ -198,15 +281,16 @@ func (b *linuxBackend) Start(ctx context.Context, d model.StrictDevice, cfg kern
 	x.proc = exec.Command(b.ip, "netns", "exec", ns, b.bin, "run", "-c", x.file, "-D", dir, "--disable-color")
 	x.proc.Stdout, x.proc.Stderr = io.Discard, io.Discard
 	x.proc.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := x.proc.Start(); err != nil {
+	var expectation *domainLaunchExpectation
+	if len(install) == 1 {
+		expectation = install[0]
+	}
+	if _, err := startLinuxDomainProcess(ctx, x, x.proc, raw, expectation, pair); err != nil {
+		if errors.Is(err, errDomainOwner) {
+			return nil, errDomainOwner
+		}
 		return nil, errors.New("启动独立内核失败；设备保持阻断")
 	}
-	done := make(chan struct{})
-	x.done = done
-	go func() {
-		defer close(done)
-		_ = x.proc.Wait()
-	}()
 	cleanup = false
 	return x, nil
 }
@@ -224,6 +308,17 @@ func (x *linuxInstance) Alive() bool {
 }
 
 func (x *linuxInstance) Lease(ctx context.Context, open bool) error {
+	if x.atomicPlane != nil {
+		// Opening the optional kernel gate requires the manager's exact old
+		// cutoff. Other call sites (including trials) cannot refresh it.
+		if open {
+			return errPairKernelRejected
+		}
+		return x.revokeAtomicLease(ctx)
+	}
+	if x.atomicRetired {
+		return errPairKernelOwner
+	}
 	input, err := leaseRules(x.device.IP, open)
 	if err != nil {
 		return err
@@ -272,9 +367,29 @@ func (x *linuxInstance) Connections(ctx context.Context) ([]model.StrictDeviceCo
 	return records, nil
 }
 
-func (x *linuxInstance) Close(ctx context.Context) {
-	if err := x.Lease(ctx, false); err != nil {
-		// Removing the interface also cuts the gateway if the nft update failed.
+func (x *linuxInstance) ownsAtomicNamespace() bool {
+	p := x.atomicPlane
+	if p == nil || p.x != x || p.b != x.driver || p.d != x.device || !idPattern.MatchString(x.device.ID) ||
+		x.ns != "wfsp-"+x.device.ID || !pairSameFile(p.nsFile, filepath.Join("/run/netns", x.ns)) {
+		return false
+	}
+	held, err := p.nsFile.Stat()
+	host, hostErr := os.Stat("/proc/self/ns/net")
+	return err == nil && hostErr == nil && !os.SameFile(held, host)
+}
+
+func (x *linuxInstance) closeNetwork(ctx context.Context) {
+	p := x.atomicPlane
+	if p != nil {
+		defer x.releaseAtomicLease()
+	}
+	down := x.Lease(ctx, false) != nil
+	if p != nil {
+		// The manager serializes shutdown and replacement. Lower the owned
+		// macvlan even after revocation: namespace teardown can retain its MAC.
+		down = x.ownsAtomicNamespace()
+	}
+	if down {
 		_, _ = command(ctx, "", x.driver.ip, "-n", x.ns, "link", "set", "wfslan", "down")
 	}
 	if x.Alive() {
@@ -285,6 +400,31 @@ func (x *linuxInstance) Close(ctx context.Context) {
 		case <-time.After(time.Second):
 		}
 	}
-	_, _ = command(ctx, "", x.driver.ip, "netns", "delete", x.ns)
+	if p == nil {
+		_, _ = command(ctx, "", x.driver.ip, "netns", "delete", x.ns)
+	} else if x.ownsAtomicNamespace() {
+		detachPairMount(p.nsFile, filepath.Join("/run/netns", x.ns))
+	}
+}
+
+func (x *linuxInstance) Close(ctx context.Context) {
+	// A late cleanup must never follow the device's reused paths.
+	if x.atomicRetired && x.atomicPlane == nil {
+		return
+	}
+	x.closeNetwork(ctx)
+	x.removeConfig()
+}
+
+func (x *linuxInstance) removeConfig() {
+	if x.atomicRetired || x.fixed != nil && x.fixed.p.UseAtomicLease {
+		st, err := os.Lstat(x.file)
+		if x.atomicConfig == nil || err != nil || !os.SameFile(x.atomicConfig, st) {
+			return
+		}
+	}
 	_ = os.Remove(x.file)
+	if strings.HasPrefix(x.ns, "wfpp-") {
+		_ = os.Remove(filepath.Dir(x.file))
+	}
 }

@@ -107,6 +107,8 @@ type SubscriptionStatus struct {
 	// FailCount 连续刷新失败的次数,成功后清零。0 省略。次数记在订阅缓存里,组装视图时写入。
 	FailCount int                  `json:"failCount,omitzero"`
 	Traffic   *SubscriptionTraffic `json:"traffic,omitempty"`
+	// UsageMissing 最近一次成功刷新的响应没有给出上传与下载两项用量,这时 Traffic 里的两项不代表实际用量。
+	UsageMissing bool `json:"usageMissing,omitempty"`
 }
 
 // SubscriptionView 订阅的接口视图:不含订阅地址与内联内容。

@@ -65,6 +65,9 @@ type ProbeResult struct {
 	Status   int
 	Err      error
 	TimedOut bool
+	// ProductCaptureNonce comes only from the Dial closure that really ran.
+	// An existing queued or running call retains the original caller's nonce.
+	ProductCaptureNonce string
 }
 
 // ProbeTarget 一次测速的对象。Dial 在拿到名额后被调用,传入的 ctx 带有从这一刻起算的 Timeout。

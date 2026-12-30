@@ -6,7 +6,28 @@ import (
 
 	"wayfinder/internal/model"
 	"wayfinder/internal/settings"
+	"wayfinder/internal/strictchecks"
 )
+
+// StrictCheckScope is read without starting any network action.
+type StrictCheckScope struct {
+	Review        string `json:"review"`
+	Device        string `json:"device"`
+	Node          string `json:"node"`
+	Service       string `json:"service"`
+	CompareOnly   bool   `json:"compareOnly"`
+	WindowSeconds int    `json:"windowSeconds"`
+}
+
+type StrictCheckResponse struct {
+	Run                strictchecks.Run     `json:"run"`
+	State              strictchecks.State   `json:"state"`
+	NetworkVerdict     strictchecks.Status  `json:"networkVerdict"`
+	TerminalCorrelated bool                 `json:"terminalCorrelated"`
+	Gateway            *strictchecks.Report `json:"gateway,omitempty"`
+	Terminal           *strictchecks.Report `json:"terminal,omitempty"`
+	External           *strictchecks.Report `json:"external,omitempty"`
+}
 
 // 接口 id。功能包按 id 挂实现:apiregistry.Handle(apiregistry.EpSubscriptionsList, h)。
 const (
@@ -104,6 +125,10 @@ const (
 	EpTerminalsDelete          EndpointID = "terminalsDelete"
 	EpTerminalsReorder         EndpointID = "terminalsReorder"
 	EpLanClients               EndpointID = "lanClients"
+	EpStrictCheckScope         EndpointID = "strictCheckScope"
+	EpStrictCheckStart         EndpointID = "strictCheckStart"
+	EpStrictCheckRead          EndpointID = "strictCheckRead"
+	EpStrictCheckCancel        EndpointID = "strictCheckCancel"
 	EpStrictDevicesList        EndpointID = "strictDevicesList"
 	EpStrictDevicesCreate      EndpointID = "strictDevicesCreate"
 	EpStrictDevicesUpdate      EndpointID = "strictDevicesUpdate"
@@ -242,6 +267,10 @@ var catalogue = []Endpoint{
 	{ID: EpTerminalsReorder, Method: put, Path: "/terminals/order", Summary: "终端策略排序（即优先级）", Request: typ[model.OrderRequest]()},
 	{ID: EpLanClients, Method: get, Path: "/terminals/clients", Summary: "局域网终端及其生效策略", Response: typ[[]model.LanClient]()},
 
+	{ID: EpStrictCheckScope, Method: get, Path: "/strict-devices/{id}/checks", Summary: "读取本机检测前告知", LocalCheck: true, Response: typ[StrictCheckScope]()},
+	{ID: EpStrictCheckStart, Method: post, Path: "/strict-devices/{id}/checks", Summary: "发起一次固定目标检测", LocalCheck: true, Response: typ[StrictCheckResponse]()},
+	{ID: EpStrictCheckRead, Method: get, Path: "/strict-devices/{id}/checks/{run}", Summary: "读取检测进度或本轮结果", LocalCheck: true, Response: typ[StrictCheckResponse]()},
+	{ID: EpStrictCheckCancel, Method: del, Path: "/strict-devices/{id}/checks/{run}", Summary: "取消未完成检测", LocalCheck: true},
 	{ID: EpStrictDevicesList, Method: get, Path: "/strict-devices", Summary: "严格设备与独立阻断状态", Response: typ[model.StrictDeviceList]()},
 	{ID: EpStrictDevicesCreate, Method: post, Path: "/strict-devices", Summary: "添加严格设备，先装防火墙", Request: typ[model.StrictDeviceInput](), Response: typ[model.StrictDeviceStatus](), Status: http.StatusCreated},
 	{ID: EpStrictDevicesUpdate, Method: put, Path: "/strict-devices/{id}", Summary: "修改严格设备出口及校验", Request: typ[model.StrictDeviceChange](), Response: typ[model.StrictDeviceStatus]()},

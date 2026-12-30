@@ -10,9 +10,11 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"wayfinder/internal/model"
 )
@@ -30,6 +32,10 @@ type identity struct {
 	// Config binds release eligibility to the last approved device settings.
 	// The empty value is persisted for devices recovered from settings only.
 	Config string `json:"config,omitempty"`
+	// A product trial's persisted owner survives service/host restart.
+	// A receipt is compatible with an authorized seal; a hold never is.
+	MaintenanceHold    string `json:"maintenanceHold,omitempty"`
+	MaintenanceReceipt string `json:"maintenanceReceipt,omitempty"`
 }
 
 func identityOf(d model.StrictDevice) identity {
@@ -42,7 +48,21 @@ func (r identity) sameDevice(p identity) bool {
 	return r.ID == p.ID && r.IP == p.IP && r.MAC == p.MAC
 }
 
+var productOperationID = regexp.MustCompile(`^[A-Za-z0-9_-]{32}$`)
+
+func (r identity) allows(d model.StrictDevice, v *observed, now time.Time) bool {
+	want := identityOf(d)
+	return r.MaintenanceHold == "" && r.sameDevice(want) && r.Config != "" && r.Config == want.Config &&
+		(r.MaintenanceReceipt == "" || v.hasLiveProductLease(r.MaintenanceReceipt, now))
+}
+
 func (r identity) validSeal() bool {
+	if r.MaintenanceHold != "" {
+		return r.Config == "" && r.MaintenanceReceipt == "" && productOperationID.MatchString(r.MaintenanceHold)
+	}
+	if r.MaintenanceReceipt != "" && (r.Config == "" || !productOperationID.MatchString(r.MaintenanceReceipt)) {
+		return false
+	}
 	if r.Config == "" {
 		return true
 	}
@@ -106,10 +126,22 @@ func readGuard(path string) ([]identity, error) {
 
 // writeSecret 写入同目录临时文件、同步后更名，不留下只写一半的防火墙或内核配置。
 func writeSecret(path string, raw []byte, mode os.FileMode) error {
+	_, err := writeSecretFile(path, raw, mode, true, false)
+	return err
+}
+
+// writeSecretOwned returns the identity installed by this invocation, even
+// when a later directory sync fails. An exclusive install never replaces a
+// pre-existing path in a freshly reserved pair directory.
+func writeSecretOwned(path string, raw []byte, mode os.FileMode, replace bool) (os.FileInfo, error) {
+	return writeSecretFile(path, raw, mode, replace, true)
+}
+
+func writeSecretFile(path string, raw []byte, mode os.FileMode, replace, track bool) (os.FileInfo, error) {
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".strict-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.Remove(f.Name())
 	if err = f.Chmod(mode); err == nil {
@@ -118,51 +150,92 @@ func writeSecret(path string, raw []byte, mode os.FileMode) error {
 	if err == nil {
 		err = f.Sync()
 	}
+	var installed os.FileInfo
+	if err == nil && track {
+		installed, err = f.Stat()
+	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
+	if replace {
+		err = os.Rename(f.Name(), path)
+	} else {
+		// Both names are within the same private directory. Link creates the
+		// final name atomically and fails rather than overwriting an unknown one.
+		err = os.Link(f.Name(), path)
+	}
+	if err != nil {
+		return nil, err
 	}
 	if runtime.GOOS == "windows" {
-		return nil
+		return installed, nil
 	}
 	d, err := os.Open(dir)
 	if err != nil {
-		return err
+		return installed, err
 	}
 	defer d.Close()
-	return d.Sync()
+	return installed, d.Sync()
 }
 
 // instanceRules 必须在设置接口 up 或运行内核之前载入。只有录入的 IP/MAC 对允许被 tproxy；
 // 非 TCP/UDP 和所有 IPv6 不转发。OUTPUT 只允许到设备的回包与第一个加密跳点的真实地址/端口。
 func instanceRules(d model.StrictDevice, first netip.Addr, port uint16) (string, error) {
+	if !first.Is4() || port == 0 {
+		return "", errPair
+	}
+	return fixedInstanceRules(d, fmt.Sprintf("  ip daddr %s meta l4proto { tcp, udp } th dport %d counter accept\n", first, port))
+}
+func pairInstanceRules(d model.StrictDevice, r PairRoute) (string, error) {
+	var rules strings.Builder
+	if r.Device != d.ID || r.Nodes[0] != d.Failover.Primary || r.Nodes[1] != d.Failover.Standby {
+		return "", errPair
+	}
+	for i, p := range r.Firewall {
+		n := r.Nodes[i]
+		if p.Address.String() != n.Server || p.Port != n.Port || p.Transport != [2]string{"tcp", "udp"}[i] {
+			return "", errPair
+		}
+		fmt.Fprintf(&rules, "  ip daddr %s %s dport %d counter accept\n", p.Address, p.Transport, p.Port)
+	}
+	return instanceFirewall(d, rules.String(), true)
+}
+func fixedInstanceRules(d model.StrictDevice, approved string) (string, error) {
+	return instanceFirewall(d, approved, false)
+}
+
+func instanceFirewall(d model.StrictDevice, approved string, pair bool) (string, error) {
 	id := identityOf(d)
 	if _, err := guardRules([]identity{id}); err != nil {
 		return "", err
 	}
-	if !first.Is4() || port == 0 {
-		return "", errors.New("第一跳缺少允许的 IPv4 地址或端口")
-	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "table inet %s {\n", namespaceTable)
-	fmt.Fprintf(&b, " set ready { type ipv4_addr; flags timeout; timeout %ds; }\n", leaseSeconds)
+	ingress, egress := "ip saddr @ready", "ip daddr @ready"
+	if pair {
+		// Clear inherited marks before the per-namespace lease hooks. No
+		// ready-set writer, including the single-exit one, can open this path.
+		b.WriteString(" chain scrub_in { type filter hook prerouting priority -170; policy accept; meta mark set 0; }\n" +
+			" chain scrub_out { type filter hook output priority -20; policy accept; meta mark set 0; }\n")
+		ingress, egress = "meta mark 0x57465001", "meta mark 0x57465001 meta mark set 0"
+	} else {
+		fmt.Fprintf(&b, " set ready { type ipv4_addr; flags timeout; timeout %ds; }\n", leaseSeconds)
+	}
 	fmt.Fprintf(&b, " chain capture {\n  type filter hook prerouting priority -150; policy accept;\n"+
-		"  iifname \"wfslan\" ip saddr %s ether saddr %s ip saddr @ready meta l4proto { tcp, udp } counter tproxy ip to 127.0.0.1:%d meta mark set 1 accept\n"+
+		"  iifname \"wfslan\" ip saddr %s ether saddr %s %s meta l4proto { tcp, udp } counter tproxy ip to 127.0.0.1:%d meta mark set 1 accept\n"+
 		"  iifname \"wfslan\" ip saddr %s counter drop\n"+
-		"  iifname \"wfslan\" ether saddr %s counter drop\n }\n", id.IP, id.MAC, transparentPort, id.IP, id.MAC)
+		"  iifname \"wfslan\" ether saddr %s counter drop\n }\n", id.IP, id.MAC, ingress, transparentPort, id.IP, id.MAC)
 	b.WriteString(" chain input {\n  type filter hook input priority 0; policy drop;\n" +
 		"  iifname \"lo\" accept\n  meta mark 1 counter accept\n" +
 		"  meta nfproto ipv4 ct state established,related accept\n }\n" +
 		" chain forward {\n  type filter hook forward priority 0; policy drop;\n }\n")
 	fmt.Fprintf(&b, " chain output {\n  type filter hook output priority 0; policy drop;\n"+
-		"  oifname \"lo\" accept\n  ip daddr %s ip daddr @ready counter accept\n"+
-		"  ip daddr %s meta l4proto { tcp, udp } th dport %d counter accept\n }\n}\n",
-		id.IP, first, port)
+		"  oifname \"lo\" accept\n  ip daddr %s %s counter accept\n"+
+		"%s }\n}\n", id.IP, egress, approved)
 	return b.String(), nil
 }
 

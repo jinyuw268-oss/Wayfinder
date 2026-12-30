@@ -44,7 +44,7 @@ func (svc *Service) restoreFromCache(doc *settings.Document) {
 			st.linkOK[l.SHA256] = l.OK
 		}
 		st.lastSuccess, st.lastAttempt, st.failCount = meta.UpdatedAt, meta.LastAttempt, meta.FailCount
-		st.traffic, st.lastError = meta.Traffic, meta.LastError
+		st.traffic, st.usage, st.lastError = meta.Traffic, meta.Usage, meta.LastError
 		sources := svc.sourcesLocked(sub)
 		svc.mu.Unlock()
 		plan, _ := buildPlan(sub, sources)
@@ -81,7 +81,7 @@ func (svc *Service) saveCacheFor(id string) {
 	}
 	meta := cacheMeta{
 		UpdatedAt: st.lastSuccess, LastAttempt: st.lastAttempt, FailCount: st.failCount,
-		Traffic: st.traffic, LastError: st.lastError,
+		Traffic: st.traffic, Usage: st.usage, LastError: st.lastError,
 	}
 	content := map[string]*linkData{}
 	for _, u := range splitURLs(sub.URLs) {
@@ -118,7 +118,7 @@ func (svc *Service) dropSourceState(id string) {
 	svc.mu.Lock()
 	if st := svc.states[id]; st != nil {
 		st.links, st.linkOK = map[string]*linkData{}, map[string]bool{}
-		st.traffic, st.lastError = nil, ""
+		st.traffic, st.usage, st.lastError = nil, usageUnrecorded, ""
 		st.lastSuccess, st.lastAttempt, st.failCount = time.Time{}, time.Time{}, 0
 	}
 	svc.mu.Unlock()

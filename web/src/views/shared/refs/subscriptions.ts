@@ -51,7 +51,7 @@ function createCatalog(): SubscriptionCatalog {
       name: '已删除的订阅',
       state: 'missing',
       note: err
-        ? `找不到 id 为 ${id} 的订阅；订阅列表刷新失败，无法确认是否已删除`
+        ? `找不到 id 为 ${id} 的订阅。订阅列表刷新失败，无法确认是否已删除`
         : `找不到 id 为 ${id} 的订阅，可能已被删除`,
     }
   }

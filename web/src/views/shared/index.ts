@@ -127,6 +127,9 @@ export { default as CopyButton } from './CopyButton.vue'
 
 // 设置子页分节、带说明的开关行、表单保存栏。
 export { default as SettingsSection } from './SettingsSection.vue'
+export { default as NameField } from './NameField.vue'
+export { default as OutboundIdentityFields } from './OutboundIdentityFields.vue'
+export { default as DeleteErrorNotice } from './DeleteErrorNotice.vue'
 export { default as SwitchRow } from './SwitchRow.vue'
 export { default as SaveBar } from './SaveBar.vue'
 
@@ -140,8 +143,9 @@ export { default as ChoiceCards } from './ChoiceCards.vue'
 // 表单草稿(副本、脏标记、以返回值为准提交)。
 export { useDraft, type Draft } from './draft'
 
-// 时间 / 延迟 / 耗时格式(字节、速率、时长见 styles/semantic.ts);时间按显示时区(面板实际生效的时区)。
+// 地址 / 时间 / 延迟 / 耗时格式(字节、速率、时长见 styles/semantic.ts);时间按显示时区(面板实际生效的时区)。
 export {
+  formatHostPort,
   formatDate,
   formatTime,
   formatDateTime,

@@ -144,6 +144,10 @@ type runningKernel struct {
 	out      *ringBuffer
 	// stopping 由面板主动停止,退出不算崩溃;受 Manager.mu 保护。
 	stopping bool
+	// Read-only route provenance, invalidated under mu before an apply can
+	// affect running outbounds or generated local files.
+	productRouteProof productRouteProof
+	productRoutes     *ports.ProductRouteGeneration
 }
 
 func newManager(o managerOptions) (*Manager, error) {

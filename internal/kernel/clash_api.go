@@ -2,10 +2,13 @@ package kernel
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +59,35 @@ func (c *ClashClient) Proxies(ctx context.Context) (map[string]ports.ClashProxy,
 
 // Select 在 selector 组里选择成员。组不存在(404)、不是 selector 或成员不存在(400)都按 kernel_rejected 返回。
 func (c *ClashClient) Select(ctx context.Context, group, member string) error {
+	c.selectionMu.Lock()
+	defer c.selectionMu.Unlock()
+	return c.selectLocked(ctx, group, member)
+}
+
+// ProductSelect serializes against ordinary panel selection. A mismatching
+// prior value or generation must not overwrite the operator's later edit.
+func (c *ClashClient) ProductSelect(ctx context.Context, group, prior, member string, current func(context.Context) bool) error {
+	c.selectionMu.Lock()
+	defer c.selectionMu.Unlock()
+	if current == nil || !current(ctx) {
+		return context.Canceled
+	}
+	proxies, err := c.Proxies(ctx)
+	if err != nil || proxies[group].Now != prior || !slices.Contains(proxies[group].All, prior) ||
+		!slices.Contains(proxies[group].All, member) || !current(ctx) {
+		return context.Canceled
+	}
+	if e := c.selectLocked(ctx, group, member); e != nil {
+		return e
+	}
+	proxies, err = c.Proxies(ctx)
+	if err != nil || proxies[group].Now != member || !current(ctx) {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (c *ClashClient) selectLocked(ctx context.Context, group, member string) error {
 	if err := clashRequireName("组名", group); err != nil {
 		return err
 	}
@@ -69,6 +101,8 @@ func (c *ClashClient) Select(ctx context.Context, group, member string) error {
 		body:   map[string]string{"name": member},
 	}, nil)
 }
+
+const productProbeNonceHeader = "X-Wayfinder-Product-Probe-Nonce"
 
 // NodeDelay 测一个出站。503 / 504 是对象本身测速失败或超时,结果 OK 为 false、error 为 nil;
 // 其余非 2xx(含对象不存在的 404)返回 kernel_rejected。
@@ -86,6 +120,12 @@ func (c *ClashClient) NodeDelay(ctx context.Context, name string, p ports.DelayP
 		route:   "/proxies/{name}/delay",
 		query:   query,
 		timeout: per + c.replySlack,
+	}
+	if p.ProveFreshProductRoute {
+		var nonce [16]byte
+		if _, err := rand.Read(nonce[:]); err == nil {
+			req.productProbeNonce = hex.EncodeToString(nonce[:])
+		}
 	}
 	ep, reply, err := c.send(ctx, req)
 	if err != nil {
@@ -106,6 +146,7 @@ func (c *ClashClient) NodeDelay(ctx context.Context, name string, p ports.DelayP
 			return ports.DelayResult{}, clashUnrecognized(req.route)
 		}
 		res.OK, res.DelayMs = true, *body.Delay
+		res.ProductRouteFresh = reply.productProbeFresh
 	case clashDelayFailed(reply.status):
 		res.Error = clashFailureText(ep, reply)
 	default:

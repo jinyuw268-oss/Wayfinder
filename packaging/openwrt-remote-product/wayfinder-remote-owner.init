@@ -1,0 +1,122 @@
+#!/bin/sh /etc/rc.common
+# External session ingress only. The trust database stays in the local owner.
+START=98
+STOP=09
+USE_PROCD=1
+EXTRA_COMMANDS="check_preview"
+
+# A separate read-only service has its own identity store and may own the
+# session port. Check both committed intent and the live procd instance.
+preview_stopped() {
+    local cfg=/etc/config/wayfinder_remote_product delta=/tmp/.uci/wayfinder_remote_product
+    [ ! -L "$cfg" ] && [ ! -L "$delta" ] && [ ! -s "$delta" ] || return 1
+    if [ -e "$cfg" ]; then
+        [ -f "$cfg" ] || return 1
+        case "$(uci -q get wayfinder_remote_product.main.enabled)" in
+            0|off|no|false) ;;
+            *) return 1 ;;
+        esac
+    fi
+    [ "$(ubus -S call service list '{"name":"wayfinder-remote-product"}')" = '{}' ]
+}
+check_preview() {
+    preview_stopped && return 0
+    echo 'Stop wayfinder-remote-product and commit wayfinder_remote_product.main.enabled=0 before enabling the owner.' >&2
+    return 1
+}
+owner_metadata() {
+    /usr/bin/ucode -lfs -e '
+        let s = fs.lstat(ARGV[0]);
+        if (!s || s.type != ARGV[1] || (s.type == "file" && s.nlink != 1)) exit(1);
+        printf("%d:%o", s.uid, s.mode);
+    ' "$1" "$2"
+}
+# OpenWrt keeps an empty private delta after uci commit and revert.
+# Reject any data, including changes the UCI parser cannot interpret.
+owner_delta_clean() {
+    local dir=/tmp/.uci delta=/tmp/.uci/wayfinder_remote_owner
+    [ ! -L "$dir" ] && [ ! -L "$delta" ] || return 1
+    [ ! -e "$dir" ] || [ "$(owner_metadata "$dir" directory)" = 0:700 ] || return 1
+    [ ! -e "$delta" ] || { [ "$(owner_metadata "$delta" file)" = 0:600 ] && [ ! -s "$delta" ]; }
+}
+# The local readiness check and the managed connector share the port named in
+# the private owner configuration. Without one, cloudflared picks its own.
+owner_ready_port() {
+    /usr/bin/ucode -lfs -e '
+        let p = json(fs.readfile(ARGV[0])).connectorReadyPort;
+        if (type(p) != "int" || p < 1024 || p > 65535 || p == 24876) exit(1);
+        print(p);
+    ' "$1" 2>/dev/null
+}
+start_service() {
+    local enabled owner port uid gid binary connector tid token changes owner_json metrics=''
+    owner_delta_clean || return 1
+    [ "$(owner_metadata /etc/config/wayfinder_remote_owner file)" = 0:600 ] || return 1
+    changes="$(uci -q changes wayfinder_remote_owner)" || return 1
+    [ -z "$changes" ] || return 1
+    config_load wayfinder_remote_owner || return 1
+    config_get enabled main enabled 0
+    config_get owner main owner_enabled 0
+    config_get port main port 24876
+    config_get connector main connector_enabled 0
+    owner_delta_clean || return 1
+    [ "$enabled" = 1 ] && [ "$owner" = 1 ] || return 0
+    check_preview || return 1
+    [ ! -e /etc/wayfinder-remote-product/upgrade.pending ] || return 1
+    [ ! -L /etc/wayfinder-remote-product/upgrade.pending ] || return 1
+    binary=/usr/libexec/wayfinder-remote-owner/wayfinder-remote
+    [ "$(owner_metadata /etc/wayfinder-remote-product directory)" = 0:700 ] || return 1
+    [ "$(owner_metadata /usr/libexec/wayfinder-remote-owner directory)" = 0:755 ] || return 1
+    [ -x "$binary" ] && [ "$(owner_metadata "$binary" file)" = 0:755 ] || return 1
+    [ "$(owner_metadata /etc/wayfinder-remote-product/account.uid file)" = 0:600 ] || return 1
+    uid="$(id -u wfremote)" || return 1
+    gid="$(id -g wfremote)" || return 1
+    case "$uid:$gid" in 0:*|*:0|:*|*:|*[!0-9:]*) return 1;; esac
+    [ "$(id -gn wfremote)" = wfremote ] || return 1
+    case "$port" in ''|0*|*[!0-9]*) return 1;; esac
+    [ "$port" = 24876 ] || return 1
+    [ "$uid" = "$(cat /etc/wayfinder-remote-product/account.uid)" ] || return 1
+    # Each upgrade is a new authenticated Unix dial. A missing, stopped or
+    # frozen owner never reuses a previous session or requires a kernel restart.
+    case "$connector" in
+        0) ;;
+        1)
+            "$binary" product-check-accounts || return 1
+            tid="$(id -u wfconnect)" || return 1
+            [ "$tid" -gt 0 ] && [ "$tid" != "$uid" ] && [ "$(id -g wfconnect)" -gt 0 ] || return 1
+            [ "$(id -gn wfconnect)" = wfconnect ] || return 1
+            token=/etc/wayfinder-owner-tunnel/token
+            [ -x /usr/bin/cloudflared ] && [ ! -L /usr/bin/cloudflared ] &&
+            [ "$(owner_metadata /usr/bin/cloudflared file)" = 0:755 ] &&
+            [ ! -L /etc/wayfinder-owner-tunnel ] &&
+            [ "$(owner_metadata /etc/wayfinder-owner-tunnel directory)" = 0:711 ] &&
+            [ -s "$token" ] && [ -f "$token" ] && [ ! -L "$token" ] &&
+            [ "$(owner_metadata "$token" file)" = "$tid:400" ] || return 1
+            owner_json=/etc/wayfinder-remote-product/owner.json
+            case "$(owner_metadata "$owner_json" file)" in
+                0:600|0:400) metrics="$(owner_ready_port "$owner_json")" ;;
+            esac
+            ;;
+        *) return 1 ;;
+    esac
+    procd_open_instance ingress
+    procd_set_param command "$binary" product-ingress --port "$port"
+    procd_set_param user wfremote
+    procd_set_param group wfremote
+    procd_set_param respawn 3600 8 5
+    procd_set_param term_timeout 8
+    procd_set_param stderr 1
+    procd_close_instance
+    if [ "$connector" = 1 ]; then
+        procd_open_instance tunnel
+        # Prepare a private resolver, then replace this process with the
+        # fixed connector running as the pinned wfconnect user and group.
+        procd_set_param command "$binary" product-tunnel "$metrics"
+        procd_set_param respawn 3600 15 5
+        procd_set_param term_timeout 8
+        procd_close_instance
+    fi
+}
+service_triggers() {
+    procd_add_reload_trigger wayfinder_remote_owner
+}

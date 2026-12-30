@@ -10,6 +10,7 @@ import LoadingState from '@/components/LoadingState.vue'
 import WfDialog from '@/components/WfDialog.vue'
 import { useResource } from '@/composables/useResource'
 import {
+  NameField,
   AutoUpdateField,
   LinesInput,
   SegmentedRadio,
@@ -125,7 +126,7 @@ const urlsHint = computed(() => {
 })
 const inlineHint = computed(() =>
   original.value?.source === 'inline' && !sourceChanged.value
-    ? '已保存的内容不会显示在这里；留空即保留原内容，填写后整体替换。'
+    ? '已保存的内容不会显示在这里。留空即保留原内容，填写后整体替换。'
     : '粘贴节点链接或配置。也可以从文件读入。',
 )
 </script>
@@ -146,18 +147,7 @@ const inlineHint = computed(() =>
     <form v-else :id="`${uid}-form`" class="sub-form" novalidate @submit.prevent="onSubmit">
       <p v-if="dirty" class="sub-form__dirty wf-secondary" role="status">有未保存的修改</p>
 
-      <div class="wf-field">
-        <label :for="`${uid}-name`" class="wf-field__label">名称</label>
-        <input
-          :id="`${uid}-name`"
-          v-model="form.name"
-          class="wf-input"
-          autocomplete="off"
-          :aria-invalid="shown.name ? 'true' : undefined"
-          :aria-describedby="shown.name ? `${uid}-name-error` : undefined"
-        />
-        <p v-if="shown.name" :id="`${uid}-name-error`" class="wf-field__error">{{ shown.name }}</p>
-      </div>
+      <NameField :id="`${uid}-name`" v-model="form.name" :error="shown.name" />
 
       <div class="sub-form__group">
         <SegmentedRadio

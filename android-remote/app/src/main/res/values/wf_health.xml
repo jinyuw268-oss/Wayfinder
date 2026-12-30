@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_health_wait_panel">面板响应待核实。请重新同步或在本地检查，暂不能提交业务变更。</string>
+    <string name="wf_health_wait_kernel">普通代理内核尚未确认可用，暂不能切换普通组。请重新同步或在本地检查。</string>
+    <string name="wf_health_wait_guards">缺少有效的独立保护或常驻规则证据。请重新同步，仍未核实时请到本地检查。</string>
+    <string name="wf_health_transition_scope">当前未获暂停或恢复授权。</string>
+    <string name="wf_health_fetch_failed">本次未能同步。%1$s</string>
+    <string name="wf_health_scope_changed">读取范围已变化，请重新核对手机授权。</string>
+    <string name="wf_health_rechecking">正在重新核对状态</string>
+    <string name="wf_health_recheck_explain">快照需要更新，当前状态待核实。可重新同步，不会重发原操作。</string>
+    <string name="wf_health_read_complete">最近一次读取成功</string>
+    <string name="wf_health_responding">已响应</string>
+    <string name="wf_health_panel_unverified">面板响应待核实</string>
+    <string name="wf_health_panel_explain">尚未核实面板响应，无法判断面板是否退出。请重新同步或在本地检查。</string>
+    <string name="wf_health_running">运行中</string>
+    <string name="wf_health_stopped">已停止或运行异常</string>
+    <string name="wf_health_source_service">独立管理服务 · 上次成功读取</string>
+    <string name="wf_health_source_panel">独立管理服务 · 面板响应检查</string>
+    <string name="wf_health_source_kernel">健康检查 · 内核采样</string>
+    <string name="wf_health_source_overview">管理概览 · 内核采样</string>
+    <string name="wf_health_source_guards">严格终端 · 获准终端快照</string>
+    <string name="wf_health_source_metrics">来自路由器概览或健康检查的实测数据，仅显示近 60 秒的读数。</string>
+    <string name="wf_health_status_line">%1$s · %2$s</string>
+    <string name="wf_health_exit_alert">有终端的必需末跳检查失败</string>
+    <string name="wf_health_guard_alert">部分终端的保护待核实</string>
+    <string name="wf_health_blocked_alert">有终端已阻断，请查看终端详情</string>
+    <string name="wf_health_inspect">点按查看各项来源及检查时间</string>
+    <string name="wf_health_exits">出口已验证 %1$d / %2$d 台</string>
+    <string name="wf_health_no_verified_count">出口验证数量未知</string>
+    <string name="wf_health_guards">两项保护均已核实 %1$d / %2$d 台</string>
+    <string name="wf_health_no_live">当前无法核实实时速率与内存用量。</string>
+    <string name="wf_health_global_guard">独立保护</string>
+    <string name="wf_health_resident_guard">本机常驻阻断规则</string>
+    <string name="wf_health_pass">已核实</string>
+    <string name="wf_health_fail">检查未通过</string>
+    <string name="wf_health_last_hop_failed">必需末跳检查失败，前一跳不能代替出口。请在本地核对或选择其他完整获准路径。</string>
+    <string name="wf_health_stored_receipt">查看上次维护回执</string>
+    <string name="wf_health_collapse">收起</string>
+    <string name="wf_health_cold_state">原操作 · %1$s · %2$s</string>
+    <string name="wf_health_exit_wait">保护证据有效，出口仍需单独检查。请核对完整路径和最近一次出口核验时间。</string>
+</resources>

@@ -77,13 +77,17 @@ func (e *unusableError) Error() string {
 
 // newerFileError 文件来自更新版本的面板:结构版本更高,或含当前结构不认识的字段。
 type newerFileError struct {
-	name      string
-	version   int    // 文件的结构版本
-	supported int    // 本版本支持的结构版本
-	field     string // 不认识的字段(JSON 指针);为空表示是结构版本更高
+	fieldSince int // declared schema predates a recognized field
+	name       string
+	version    int    // 文件的结构版本
+	supported  int    // 本版本支持的结构版本
+	field      string // 不认识的字段(JSON 指针);为空表示是结构版本更高
 }
 
 func (e *newerFileError) Error() string {
+	if e.fieldSince != 0 {
+		return fmt.Sprintf("设置文件 %s 的结构版本 %d 与字段 %s 不匹配（该字段从第 %d 版起支持）；请核对原始备份，文件未改动", e.name, e.version, e.field, e.fieldSince)
+	}
 	if e.field != "" {
 		return fmt.Sprintf("设置文件 %s 含本版本不认识的字段 %s，可能来自更新版本的面板；请升级面板后再试，文件未改动", e.name, e.field)
 	}
@@ -102,6 +106,41 @@ func decodeDocument(raw []byte, name string, target int, table map[int]migration
 	}
 	if from > target {
 		return nil, from, &newerFileError{name: name, version: from, supported: target}
+	}
+	if from < 3 {
+		// strictDevices was introduced in v3. A mixed legacy header would
+		// otherwise pass the current-type probe, then migrateV2 erases it.
+		// Inspect presence before typed decode, including explicit null.
+		var legacy struct {
+			StrictDevices jsontext.Value `json:"strictDevices"`
+		}
+		if err := json.Unmarshal(raw, &legacy); err != nil {
+			return nil, from, fmt.Errorf("无法核对设置文件结构版本：%s", describeDecodeError(err))
+		}
+		if len(legacy.StrictDevices) != 0 {
+			return nil, from, &newerFileError{name: name, version: from, supported: target, field: "/strictDevices", fieldSince: 3}
+		}
+	}
+	if from >= 3 {
+		var head struct {
+			StrictDevices []struct {
+				Failover jsontext.Value `json:"failover"`
+			} `json:"strictDevices"`
+		}
+		if e := json.Unmarshal(raw, &head); e != nil {
+			return nil, from, &unusableError{name: name, reason: describeDecodeError(e)}
+		}
+		for i, d := range head.StrictDevices {
+			if len(d.Failover) == 0 {
+				continue
+			}
+			var v struct {
+				Version uint8 `json:"version"`
+			}
+			if d.Failover.Kind() != '{' || json.Unmarshal(d.Failover, &v) != nil || v.Version != 1 {
+				return nil, from, &newerFileError{name: name, version: from, supported: target, field: fmt.Sprintf("/strictDevices/%d/failover/version", i)}
+			}
+		}
 	}
 	if from < target {
 		// 类型对不上的旧文件按无法使用处理,不把它当成升级失败。

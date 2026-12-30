@@ -41,6 +41,10 @@ func (svc *Service) sourcesLocked(sub model.Subscription) []*linkData {
 func (svc *Service) recompute(ctx context.Context) bool {
 	svc.recomputeMu.Lock()
 	defer svc.recomputeMu.Unlock()
+	return svc.recomputeLocked(ctx, 0)
+}
+
+func (svc *Service) recomputeLocked(ctx context.Context, privateRevision int64) bool {
 	doc, err := svc.store.Load(ctx)
 	if err != nil {
 		svc.logger.Warn("重算节点时读取设置失败", "err", err)
@@ -95,6 +99,7 @@ func (svc *Service) recompute(ctx context.Context) bool {
 		}
 	}
 	sig := hex.EncodeToString(h.Sum(nil))
+	deps, depErr := graphDependencies(doc)
 
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
@@ -112,7 +117,8 @@ func (svc *Service) recompute(ctx context.Context) bool {
 	}
 	changed := sig != svc.sig
 	svc.current, svc.counts, svc.sig = defs, counts, sig
-	if changed {
+	svc.publishProductGraphLocked(deps, depErr == nil, sig)
+	if changed && doc.Revision != privateRevision {
 		svc.applyPending = true
 	}
 	return changed

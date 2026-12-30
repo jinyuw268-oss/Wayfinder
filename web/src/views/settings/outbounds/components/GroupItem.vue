@@ -4,9 +4,10 @@
 -->
 <script setup lang="ts">
 import { computed } from 'vue'
-import { EyeOff, Pencil, Trash2, X } from '@lucide/vue'
+import { EyeOff, Pencil, Trash2 } from '@lucide/vue'
 import type { Group } from '@/api'
 import { groupType, laneMode } from '@/styles/semantic'
+import { DeleteErrorNotice } from '@/views/shared'
 import LineMark from '@/views/shared/LineMark.vue'
 import { markFromLine } from '@/views/shared/marks'
 import MembersSummary from './MembersSummary.vue'
@@ -72,17 +73,12 @@ const mark = computed(() => markFromLine(props.group.mark, 'group'))
       <dt>测速</dt>
       <dd class="group-item__probe">{{ describeProbe(group.probe, group.type) }}</dd>
     </dl>
-    <div v-if="deleteError" class="wf-banner wf-banner--danger group-item__error" role="alert">
-      <span class="group-item__error-text">删除失败：{{ deleteError }}</span>
-      <button
-        type="button"
-        class="wf-btn wf-btn--ghost wf-btn--icon wf-btn--sm"
-        aria-label="关闭这条提示"
-        @click="$emit('dismissError')"
-      >
-        <X :size="14" aria-hidden="true" />
-      </button>
-    </div>
+    <DeleteErrorNotice
+      v-if="deleteError"
+      class="group-item__error"
+      :message="deleteError"
+      @dismiss="$emit('dismissError')"
+    />
   </article>
 </template>
 
@@ -201,16 +197,6 @@ const mark = computed(() => markFromLine(props.group.mark, 'group'))
 
 .group-item__probe {
   color: var(--wf-text-2);
-  overflow-wrap: anywhere;
-}
-
-.group-item__error {
-  align-items: center;
-}
-
-.group-item__error-text {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 </style>

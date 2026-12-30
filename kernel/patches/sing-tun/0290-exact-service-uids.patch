@@ -1,0 +1,22 @@
+本机输出链在来源规则和 DNS 之前逐个匹配两个服务 UID。相邻的 UID 不再共用区间端点，
+也不以本机字节序编码区间。构造策略路由时保留原始的两个单值，避免就地合并改写同一份配置。
+单项和范围仍走原实现。实现和测试见 wayfinder_service_uids_linux*.go。
+
+--- a/tun_linux.go
++++ b/tun_linux.go
+@@ -716 +716 @@
+-	excludeRanges := t.options.ExcludedRanges()
++	excludeRanges := t.options.wayfinderExcludedRanges()
+
+--- a/redirect_nftables_rules.go
++++ b/redirect_nftables_rules.go
+@@ -134 +134,5 @@
+-func (r *autoRedirect) nftablesCreateExcludeRules(nft *nftables.Conn, table *nftables.Table, chain *nftables.Chain) error {
++func (r *autoRedirect) nftablesCreateExcludeRules(nft *nftables.Conn, table *nftables.Table, chain *nftables.Chain) error {
++	exact := r.wayfinderServiceUIDRules(table, chain)
++	for _, rule := range exact {
++		nft.AddRule(rule)
++	}
+@@ -542 +546 @@
+-		if len(r.tunOptions.ExcludeUID) > 0 {
++		if len(exact) == 0 && len(r.tunOptions.ExcludeUID) > 0 {

@@ -64,7 +64,7 @@ const errors = computed<Errors>(() => {
   if (!e.concurrency && !e.reservedCritical && !e.reservedInteractive) {
     const sum = f.reservedCritical + f.reservedInteractive
     if (sum > f.concurrency - 1) {
-      e.reservedInteractive = `两项保留名额之和（${f.reservedCritical} + ${f.reservedInteractive} = ${sum}）不能超过并发额度减 1（${f.concurrency - 1}），后台测速至少要留 1 个名额`
+      e.reservedInteractive = `两项保留名额合计 ${f.reservedCritical} + ${f.reservedInteractive} = ${sum}。不能超过并发额度减 1（${f.concurrency - 1}）。后台测速至少要留 1 个名额`
     }
   }
   return e

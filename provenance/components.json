@@ -34,7 +34,7 @@
   },
   "components": {
     "panel-source": {
-      "name": "面板服务、前端与构建工具",
+      "name": "面板、管理扩展、配套服务、终端检查脚本与构建工具",
       "category": "original",
       "license": "GPL-3.0-or-later",
       "source": "本仓库自写"
@@ -69,6 +69,20 @@
       "license": "LicenseRef-GPL-3.0-license-text",
       "source": "https://www.gnu.org/licenses/gpl-3.0.txt(原样收录,SHA-256 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986)",
       "attribution": "许可证文本版权归自由软件基金会，允许原样复制分发",
+      "verbatim": true
+    },
+    "android-source": {
+      "name": "寻路 Android 客户端",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓库自写。依赖版本依照 Gradle 锁文件和校验清单。"
+    },
+    "android-apache-terms": {
+      "name": "Android 依赖许可正文",
+      "category": "third-party",
+      "license": "Apache-2.0",
+      "source": "https://downloads.gradle.org/distributions/gradle-8.13-bin.zip",
+      "attribution": "来自 Gradle 8.13 许可文件中的 Apache License 2.0 条款，作为 Android 客户端许可提示随包分发。",
       "verbatim": true
     }
   },
@@ -148,6 +162,34 @@
     {
       "glob": "kernel/**",
       "component": "panel-source"
+    },
+    {
+      "glob": "android-remote/LICENSE",
+      "component": "license-gpl3"
+    },
+    {
+      "glob": "android-remote/gradle/Apache-2.0.txt",
+      "component": "android-apache-terms"
+    },
+    {
+      "glob": "android-remote/.gitignore",
+      "component": "repo-config"
+    },
+    {
+      "glob": "android-remote/**/*.lockfile",
+      "component": "generated"
+    },
+    {
+      "glob": "android-remote/gradle/verification-metadata.xml",
+      "component": "generated"
+    },
+    {
+      "glob": "android-remote/**",
+      "component": "android-source"
+    },
+    {
+      "glob": "scripts/strict-device-check.ps1",
+      "component": "panel-source"
     }
   ],
   "frozen": [
@@ -159,7 +201,6 @@
     "internal/ports/*.go",
     "internal/httpserver/*.go",
     "internal/buildinfo/*.go",
-    "internal/deps/*.go",
     "internal/settings/doc.go",
     "internal/settings/document.go",
     "internal/settings/store.go",
@@ -246,12 +287,6 @@
       "category": "upstream",
       "use": "限速",
       "shipped": true
-    },
-    "github.com/google/go-cmp": {
-      "license": "BSD-3-Clause",
-      "category": "upstream",
-      "use": "测试比较（不进产物）",
-      "shipped": false
     }
   },
   "npmPackages": {
@@ -325,66 +360,6 @@
       "license": "MIT",
       "category": "upstream",
       "use": "类型声明（不进产物）",
-      "shipped": false
-    },
-    "vitest": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "单元测试（不进产物）",
-      "shipped": false
-    },
-    "@vue/test-utils": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "组件测试（不进产物）",
-      "shipped": false
-    },
-    "jsdom": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "测试环境（不进产物）",
-      "shipped": false
-    },
-    "eslint": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "代码检查（不进产物）",
-      "shipped": false
-    },
-    "@eslint/js": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "代码检查规则（不进产物）",
-      "shipped": false
-    },
-    "eslint-plugin-vue": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "代码检查规则（不进产物）",
-      "shipped": false
-    },
-    "vue-eslint-parser": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "代码检查（不进产物）",
-      "shipped": false
-    },
-    "typescript-eslint": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "代码检查（不进产物）",
-      "shipped": false
-    },
-    "globals": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "代码检查（不进产物）",
-      "shipped": false
-    },
-    "prettier": {
-      "license": "MIT",
-      "category": "upstream",
-      "use": "格式化（不进产物）",
       "shipped": false
     }
   },

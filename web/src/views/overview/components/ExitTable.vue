@@ -1,7 +1,7 @@
 <!-- 概览出口线路表。每一行是一个出口的当前节点，桌面是卡片行，手机是一张卡片。 -->
 <script setup lang="ts">
 import LineMark from '@/views/shared/LineMark.vue'
-import { lineColorVar } from '@/styles/semantic'
+import { delayDisplay, lineColorVar } from '@/styles/semantic'
 import type { ExitRow } from '../exitBoard'
 import type { MarkView } from '@/views/shared/marks'
 
@@ -19,12 +19,9 @@ function numeric(text: string): boolean {
 }
 
 function delayKind(text: string): string {
-  if (text === '超时' || text === '失败') return 'danger'
-  if (!numeric(text)) return 'plain'
-  const ms = Number(text)
-  if (ms < 100) return 'ok'
-  if (ms < 200) return 'mid'
-  return 'slow'
+  if (text === '超时' || text === '失败') return 'dead'
+  if (!numeric(text)) return 'body'
+  return delayDisplay({ outcome: 'ok', delayMs: Number(text) }).kind
 }
 </script>
 
@@ -52,27 +49,16 @@ function delayKind(text: string): string {
           </span>
           <span class="line__type">{{ row.typeLabel }}</span>
           <span class="line__node">{{ row.node }}</span>
-          <span class="wf-num line__rate" :class="row.rate.tier === 'plain' ? '' : `wf-rate--${row.rate.tier}`">{{
-            row.rate.text
-          }}</span>
-          <span class="line__delay wf-num" :class="`line__delay--${delayKind(row.delayText)}`">
-            <b>{{ row.delayText }}</b>
+          <span class="wf-num line__rate" :class="`wf-rate--${row.rate.tier}`">{{ row.rate.text }}</span>
+          <span class="line__delay wf-num" :class="`wf-delay--${delayKind(row.delayText)}`">
+            <b :class="numeric(row.delayText) ? 'wf-delay--current' : 'wf-delay--current-short'">{{ row.delayText }}</b>
             <i v-if="numeric(row.delayText)">ms</i>
           </span>
           <span class="wf-num line__routes">{{ row.routes }}</span>
-          <span class="wf-num line__conn">{{ row.connections }}</span>
-        </div>
-        <div class="line__phone">
-          <div class="line__who">
-            <LineMark :kind="row.mark.kind" :color="row.mark.color" :number="row.mark.number" />
-            <span class="line__title">{{ row.name }}</span>
-            <span v-if="row.fallback" class="line__pill">兜底</span>
+          <div class="line__conn">
+            <span class="wf-num">{{ row.connections }}</span>
+            <span class="line__caption">连接</span>
           </div>
-          <p class="line__via">{{ row.node }} · {{ row.rate.text }} · {{ row.connections }} 连接</p>
-          <span class="line__delay line__delay--side wf-num" :class="`line__delay--${delayKind(row.delayText)}`">
-            <b>{{ row.delayText }}</b>
-            <i v-if="numeric(row.delayText)">ms</i>
-          </span>
         </div>
       </article>
     </template>
@@ -81,6 +67,7 @@ function delayKind(text: string): string {
 
 <style scoped>
 .board {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -92,13 +79,43 @@ function delayKind(text: string): string {
   font-size: var(--wf-text-sm);
 }
 
-.board__head,
+.board__head {
+  display: none;
+}
+
 .line__desk {
   display: grid;
-  grid-template-columns: 168px 72px minmax(0, 1fr) 88px 120px 72px 80px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'name name' 'node node' 'rate delay' 'conn conn';
   gap: var(--wf-space-2);
+  align-items: center;
   min-width: 0;
+}
+
+.line__name {
+  grid-area: name;
+}
+.line__node {
+  grid-area: node;
+}
+.line__rate {
+  grid-area: rate;
+}
+.line__delay {
+  grid-area: delay;
+}
+.line__conn {
+  grid-area: conn;
+}
+.line__type {
+  grid-area: type;
+}
+.line__routes {
+  grid-area: routes;
+}
+.line__type,
+.line__routes {
+  display: none;
 }
 
 .board__head {
@@ -130,15 +147,10 @@ function delayKind(text: string): string {
 }
 
 .line__desk {
-  padding: 0 var(--wf-space-3);
+  padding: var(--wf-space-2) var(--wf-space-3);
 }
 
-.line__phone {
-  display: none;
-}
-
-.line__name,
-.line__who {
+.line__name {
   display: flex;
   align-items: center;
   gap: var(--wf-space-2);
@@ -165,7 +177,6 @@ function delayKind(text: string): string {
 
 .line__type,
 .line__node,
-.line__rate,
 .line__routes {
   overflow: hidden;
   color: var(--wf-text-2);
@@ -180,74 +191,48 @@ function delayKind(text: string): string {
   gap: 2px;
 }
 
-.line__delay b {
-  font-size: var(--wf-text-num);
-  font-weight: var(--wf-weight-bold);
-  line-height: 1;
-}
-
 .line__delay i {
   color: var(--wf-text-3);
   font-size: var(--wf-text-xs);
   font-style: normal;
 }
 
-.line__delay--short b,
-.line__delay--danger b,
-.line__delay--plain b {
-  font-size: var(--wf-text-name);
-}
-
-.line__delay--mid {
-  color: var(--wf-delay-mid, var(--wf-text-2));
-}
-
-.line__delay--slow {
-  color: var(--wf-delay-poor);
-}
-
-.line__delay--danger {
-  color: var(--wf-danger);
-}
-
 .line__conn {
+  display: flex;
+  gap: var(--wf-space-2);
+  align-items: baseline;
+}
+.line__conn .wf-num {
   font-size: var(--wf-text-num);
   font-weight: var(--wf-weight-bold);
-  line-height: 1;
+  line-height: var(--wf-leading-num);
+}
+.line__caption {
+  color: var(--wf-text-2);
 }
 
-@media (max-width: 699px) {
+/* 按内容区域的宽度排版，平板侧栏和嵌入布局都能给节点名留下空间。 */
+@container (min-width: 768px) {
   .board__head,
   .line__desk {
+    display: grid;
+    grid-template-columns: 154px 68px minmax(0, 1fr) 90px 122px 52px 110px;
+    grid-template-areas: 'name type node rate delay routes conn';
+    align-items: center;
+    gap: var(--wf-space-2);
+  }
+  .line__desk {
+    padding-block: 0;
+  }
+  .line__type,
+  .line__routes {
+    display: block;
+  }
+  .line__caption {
     display: none;
   }
-
-  .line__phone {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    gap: 0 var(--wf-space-2);
-    padding: var(--wf-space-2) var(--wf-space-3);
-  }
-
-  .line__who {
-    grid-column: 1;
-  }
-
-  .line__via {
-    grid-column: 1;
-    margin: 0;
-    overflow: hidden;
-    color: var(--wf-text-2);
-    font-size: var(--wf-text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .line__delay--side {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+  .line__conn {
+    justify-content: flex-end;
   }
 }
 </style>

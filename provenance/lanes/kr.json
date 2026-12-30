@@ -138,9 +138,83 @@
       "category": "original",
       "license": "GPL-3.0-or-later",
       "source": "分类：上游底+自写修复。底座：上游 sing-tun v0.9.3 的 redirect_route_linux.go（标记模式下每次启动随机取表号，在优先级 1 加查这张表的 ip rule，正常停止时只删本进程记下的表；内核被强行结束后规则与表留下，每崩溃一次多一组）。本仓库自写修复：表号从 tun 的路由表号加一往后取第一张空表或只有重定向路由的表（装着别的路由或被别的规则指着的表跳过），配置不变表号就不变；装新规则之前删掉优先级 1 上同形状、查这张表或查只有重定向路由的表的规则及其路由，带条件的规则与装着别的路由的表不碰；回归测试在测试命名空间里让装好规则的子进程两次死于 SIGKILL 再启动，核对只有一组规则、没有残留的表，正常停止后全部撤掉"
+    },
+    "kr-domain-install-readback": {
+      "name": "实际 DNS 规则装载的同进程只读回报",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓新增。0260 基于 sing-box v1.14.1 dns/router.go 的规则编译、生效、启动完成及关闭点。0270 在 DNS 实际拒绝和受控 DoH 交换成功时，向只读继承通道发送终端观测。DNS overlay 文件实现限定规则语法的编译态摘要、仅本子进程的匿名单向回报及内存生命周期测试。2026-12 修改声明。无新管理路由、监听端口或变更授权。"
+    },
+    "kr-fixed-diagnostic-owner": {
+      "name": "固定诊断的内核出站实例、授权准入与退役保护",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓新增。0250 补丁以 sing-box v1.14.1 的 adapter/outbound/manager.go 及既有 0010 本仓热替换补丁为基础，实现固定节点登记、退役与排空。0280 与本仓 overlay 增加专用 HTTPS 代理出站、固定目标与匿名套接字单次准入。不属于构建脚手架，不提供通用探针或默认生产挂载。"
+    },
+    "kr-exact-service-uids": {
+      "name": "本机输出链逐个匹配两个独立服务账户",
+      "category": "original",
+      "license": "GPL-3.0-or-later",
+      "source": "本仓 0290 补丁在 sing-tun v0.9.3 的 tun_linux.go 保护两个单值不被路由生成过程改写，在 redirect_nftables_rules.go 排除规则入口加两个等值比较。本仓 overlay 提供规则和 sing-box v1.14.1 能力公告。上游底座按许可使用，修改日期为 2026-12。"
     }
   },
   "rules": [
+    {
+      "glob": "kernel/patches/sing-box/0270-terminal-observation.patch",
+      "component": "kr-domain-install-readback"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/dns/wayfinder_terminal_observation*.go",
+      "component": "kr-domain-install-readback"
+    },
+    {
+      "glob": "kernel/patches/sing-box/0280-fixed-https.patch",
+      "component": "kr-fixed-diagnostic-owner"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/adapter/outbound/wayfinder_fixed_https*.go",
+      "component": "kr-fixed-diagnostic-owner"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/adapter/outbound/wayfinder_fixed_port_linux.go",
+      "component": "kr-fixed-diagnostic-owner"
+    },
+    {
+      "glob": "kernel/patches/sing-box/0250-fixed-diagnostic-owner.patch",
+      "component": "kr-fixed-diagnostic-owner"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/adapter/outbound/wayfinder_fixed_admission.go",
+      "component": "kr-fixed-diagnostic-owner"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/adapter/outbound/wayfinder_fixed_diagnostic_owner.go",
+      "component": "kr-fixed-diagnostic-owner"
+    },
+    {
+      "glob": "kernel/patches/sing-tun/0290-exact-service-uids.patch",
+      "component": "kr-exact-service-uids"
+    },
+    {
+      "glob": "kernel/overlay/sing-tun/wayfinder_service_uids_linux*.go",
+      "component": "kr-exact-service-uids"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/experimental/clashapi/wayfinder_exact_uid.go",
+      "component": "kr-exact-service-uids"
+    },
+    {
+      "glob": "kernel/patches/sing-box/0260-domain-install-readback.patch",
+      "component": "kr-domain-install-readback"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/dns/wayfinder_domain_installation*.go",
+      "component": "kr-domain-install-readback"
+    },
+    {
+      "glob": "kernel/overlay/sing-box/dns/wayfinder_domain_query_linux.go",
+      "component": "kr-domain-install-readback"
+    },
     {
       "glob": "kernel/patches/**/*-wayfinder-api*.patch",
       "component": "kr-wayfinder-api"

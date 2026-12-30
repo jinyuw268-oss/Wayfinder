@@ -1,6 +1,9 @@
 // 连接页的数据整理:把连接快照换算成列表行(来源、目标、规则、出口链、速率),以及搜索、排序与相邻两帧的速率。
 import type { Connection, ConnectionsSnapshot } from '@/api'
 import { refKind } from '@/styles/semantic'
+import { formatHostPort as address } from '@/views/shared/format'
+
+export { address }
 
 export interface ConnRow {
   id: string
@@ -36,12 +39,6 @@ export interface FrameRates {
 }
 
 export const noRates: FrameRates = { byId: new Map() }
-
-/** 「IP:端口」,IPv6 加方括号;没有 IP 时只写端口。 */
-export function address(ip: string | undefined, port: number): string {
-  if (!ip) return `端口 ${port}`
-  return ip.includes(':') ? `[${ip}]:${port}` : `${ip}:${port}`
-}
 
 const builtinOutbounds: Record<string, string> = {
   direct: refKind.direct,

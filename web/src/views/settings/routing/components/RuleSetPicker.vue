@@ -171,6 +171,12 @@ function setChecked(name: string, on: boolean) {
   cursor: pointer;
 }
 
+@media (max-width: 639px) {
+  .rs-picker__remove {
+    min-width: var(--wf-touch-min);
+  }
+}
+
 .rs-picker__remove:hover {
   background: var(--wf-surface-hover);
 }

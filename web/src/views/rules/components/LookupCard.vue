@@ -30,7 +30,7 @@ const origin = computed(() => {
   <section class="wf-card rules-card" :aria-labelledby="titleId">
     <header class="rules-card__head">
       <h2 :id="titleId" class="wf-card__title">规则推算</h2>
-      <p class="rules-card__desc wf-secondary">依据当前设置推算，不会真实访问目标；设置有变化时自动重新推算。</p>
+      <p class="rules-card__desc wf-secondary">按当前设置推算，不访问目标。设置变化时自动重新推算。</p>
     </header>
     <EmptyState
       v-if="!query"

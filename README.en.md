@@ -32,13 +32,13 @@ Wayfinder is an open-source proxy management panel for **x86-64 OpenWrt**. See w
 | --- | --- |
 | Install a published build | Download a matching package, checksum and installer from [Releases](https://github.com/jinyuw268-oss/Wayfinder/releases). |
 | Try strict mode | Build `main`. The `v0.1.0` release predates strict mode. The default package name alone does not identify the feature set. |
-| Manage Wayfinder from Android | A remote management APK is planned. It will let you check devices, change exits and refresh subscriptions away from home. Traffic processing stays on OpenWrt. No APK is available yet. |
+| Manage Wayfinder from Android | `main` contains the app and the optional management extension. The extension starts disabled. The APK build is unsigned. No official Android installer is available yet. See [compatibility notes (Chinese)](docs/remote-compatibility.md). |
 
 **Back up before upgrading.** The current main branch uses settings schema version 3. Older versions cannot read it directly. Keep a backup compatible with your previous version and save the independent guard configuration separately. Check protection before downgrading or uninstalling.
 
 ## Build from source
 
-Use x86-64 Linux or the Linux filesystem inside WSL2. Install Bash, Git, GNU coreutils, tar, gzip, patch, Node.js 24.15 or later, npm and Go 1.27.3. Go must also be able to obtain the 1.26.8 toolchain. The first build downloads dependencies. Allow at least 4 GB of free temporary space.
+Use x86-64 Linux or the Linux filesystem inside WSL2. Install Bash, Git, GNU coreutils, tar, gzip, patch, Python 3.11+, Node.js 24.15 or later, npm and Go 1.27.3. Go must also be able to obtain the 1.26.8 toolchain. The first build downloads dependencies. Allow at least 4 GB of free temporary space.
 
 Clone the repository or extract the source ZIP from GitHub. Run this command in the project root.
 
@@ -46,7 +46,18 @@ Clone the repository or extract the source ZIP from GitHub. Run this command in 
 bash build.sh
 ```
 
-The script checks dependencies and API definitions, compiles the Vue frontend, Go service and proxy core, then verifies the Linux amd64 package. Look in `out/package/` for the package, corresponding core source archive, installer and checksums.
+Run the script as a regular user. It checks dependencies and API definitions, builds the frontend, Go services and core, then verifies the package. The default `out/package/` directory contains the x86-64 main package, installer, corresponding core source, optional management extension and checksums. Set `WAYFINDER_VERSION` to override the default `0.1.0`. Check the source and digest as well as the filename.
+
+### Optional Android client
+
+Install JDK 17, Gradle 8.13, Android SDK Platform 36.1 and Build-Tools 36.1.0. Set `ANDROID_HOME` to the local SDK directory. From the repository root, run the following commands.
+
+```sh
+cd android-remote
+gradle --no-daemon :app:assembleRelease
+```
+
+The output is `app/build/outputs/apk/release/app-release-unsigned.apk`. Sign it before installation. Keep signing keys private and preserve signing continuity for updates. The router build works independently of the Android toolchain.
 
 ## Install
 
@@ -59,8 +70,16 @@ sha256sum -c wayfinder-0.1.0-linux-amd64.tar.gz.sha256 &&
 
 Open Wayfinder from the LuCI **Services** menu or visit port `2026` on the router from a trusted LAN. Set an administrator password, add your own nodes or subscriptions and configure device access. Keep the management port off the public Internet.
 
+## Setup and remote management
+
+The following guides are in Chinese.
+
+- [Device setup and troubleshooting](docs/guide.md) covers DHCP, DNS and restoring a previous gateway. See the [installation guide](packaging/README.md) for upgrades and rollback.
+- [Strict proxy](docs/strict-proxy.md) covers device protection and the Windows checks. The [operations guide](docs/strict-live-observers.md) lists the requirements for monitoring and failover. Atomic leases require a module matching the target kernel.
+- [Install and initialize the optional extension](packaging/openwrt-remote-product/OWNER.md) from a trusted local network. Then follow the [phone management guide](docs/remote-management.md) to pair devices, grant access and plan recovery. Traffic processing stays on OpenWrt. Keep the management panel and local approval page off the public Internet.
+
 ## Core and license
 
-The Go service embeds the Vue interface. The bundled core, `1.14.1-wayfinder.5`, combines sing-box v1.14.1 with patches from this repository. Wayfinder is independent of the upstream project and has no upstream endorsement. See the [core notes (Chinese)](kernel/README.md) for rebuilding with the corresponding source archive.
+The Go service embeds the Vue interface. The bundled core, `1.14.1-wayfinder.11`, combines sing-box v1.14.1 with patches from this repository. Wayfinder is independent of the upstream project and has no upstream endorsement. See the [core notes (Chinese)](kernel/README.md) for rebuilding with the corresponding source archive.
 
 Wayfinder is licensed under [GPL-3.0-or-later](LICENSE). Third-party components retain their own licenses. The package includes license notices.

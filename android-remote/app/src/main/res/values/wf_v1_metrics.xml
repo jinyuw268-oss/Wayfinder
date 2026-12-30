@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_metric_kbps">%1$s\u00A0KB/s</string>
+    <string name="wf_metric_mbps">%1$s\u00A0MB/s</string>
+    <string name="wf_metric_gb">%1$s\u00A0GB</string>
+    <string name="wf_metric_mb">%1$s\u00A0MB</string>
+    <string name="wf_metric_time">%1$s · %2$s</string>
+    <string name="wf_memory">内存用量 %1$s</string>
+    <string name="wf_memory_at">内存采样 %1$s</string>
+    <string name="wf_rate_download">下行</string>
+    <string name="wf_rate_upload">上行</string>
+    <string name="wf_rate_value">%1$s %2$s</string>
+    <string name="wf_rate_at">最近采样 %1$s</string>
+    <string name="wf_rate_current">最近 %1$s，采样于 %2$s</string>
+    <string name="wf_rate_unavailable">本次未提供</string>
+    <string name="wf_rate_peak">峰值 %1$s，采样于 %2$s</string>
+    <string name="wf_rate_peak_unknown">峰值未知</string>
+    <string name="wf_rate_description">%1$s。%2$s。%3$s。%4$s。</string>
+    <plurals name="wf_rate_points">
+        <item quantity="one">%1$d 个实测点</item>
+        <item quantity="other">%1$d 个实测点</item>
+    </plurals>
+    <string name="wf_rate_window">近 60 秒从左到右。上下行分别缩放，缺测留空。</string>
+</resources>

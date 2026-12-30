@@ -1,8 +1,16 @@
-// 时间与延迟的显示格式。时间按显示时区(timeZone.ts:面板实际生效的时区,面板没给出时按这台设备的时区),
+// 地址、时间与延迟的显示格式。时间按显示时区(timeZone.ts:面板实际生效的时区,面板没给出时按这台设备的时区),
 // datetime-local 输入框的值也按它换算。字节、速率、时长(秒)用 styles/semantic.ts 的 formatBytes / formatRate / formatDuration。
 import { onScopeDispose, readonly, ref, type Ref } from 'vue'
 import { formatDuration } from '@/styles/semantic'
 import { displayTimeZone } from './timeZone'
+
+/** 连接快照和设备明细分别返回数字和文本端口。IPv6 地址与端口间用方括号区分。 */
+export function formatHostPort(host: string | undefined, port: number | string): string {
+  if (port === '') return host || '—'
+  if (!host) return `端口 ${port}`
+  const bracket = host.includes(':') && !(host.startsWith('[') && host.endsWith(']'))
+  return `${bracket ? '[' + host + ']' : host}:${port}`
+}
 
 type TimeInput = string | number | Date | undefined | null
 

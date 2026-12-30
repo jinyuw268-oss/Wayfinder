@@ -39,11 +39,21 @@ type subState struct {
 	lastAttempt time.Time
 	failCount   int
 	traffic     *model.SubscriptionTraffic
+	usage       usageMark
 	lastError   string
 	nodeIDs     map[string]bool // 当前会进入节点列表的节点 id(每次重算与刷新后更新),刷新时据此比对增删
 	updating    bool            // 有刷新在进行(或排在进行中的那次后面)
 	queued      bool            // 已到点,在定时队列里等着错开发起
 }
+
+// usageMark 最近一次成功拉取的响应是否给出了上传与下载两项用量。
+type usageMark string
+
+const (
+	usageUnrecorded usageMark = "" // 还没有记录:没有成功拉取过,或缓存里没有这一项
+	usageReported   usageMark = "reported"
+	usageAbsent     usageMark = "absent"
+)
 
 func newSubState() *subState {
 	return &subState{links: map[string]*linkData{}, linkOK: map[string]bool{}, nodeIDs: map[string]bool{}}
@@ -81,6 +91,7 @@ type Service struct {
 	current      []ports.NodeDefinition
 	counts       map[string]int // 订阅 id → 当前内容里会进入节点列表的条目数(停用的订阅也算)
 	sig          string
+	productGraph productCatalogView
 	applyPending bool
 
 	wake     chan struct{}

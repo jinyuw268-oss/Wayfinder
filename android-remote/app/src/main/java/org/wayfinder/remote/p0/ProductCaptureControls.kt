@@ -1,0 +1,50 @@
+package org.wayfinder.remote.p0
+
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import org.wayfinder.remote.p0.ui.v1.WfAction
+import org.wayfinder.remote.p0.ui.v1.WfReviewSheet
+import org.wayfinder.remote.p0.ui.v1.WfSectionTitle
+import org.wayfinder.remote.p0.ui.v1.rememberWfReviewTrigger
+import org.wayfinder.remote.p0.ui.v1.wfReviewDismiss
+
+@Composable
+internal fun ProductPairTrigger(open: Boolean, waiting: Boolean, busy: Boolean, start: () -> Unit) {
+    val trigger = rememberWfReviewTrigger(open, ready = !busy)
+    WfAction(
+        if (waiting) R.string.wf_access_check else R.string.wf_access_scan,
+        primary = false, busy = busy, focusRequester = trigger, onClick = start,
+    )
+}
+
+/** All retries return here for an explanation. No callback starts login or pairing. */
+@Composable
+internal fun ProductCaptureEntry(
+    issue: ProductCaptureIssue?, busy: Boolean,
+    onCamera: () -> Unit, onPhoto: () -> Unit, onSettings: () -> Unit,
+    onManual: () -> Unit, close: () -> Unit, loggedIn: Boolean,
+) {
+    WfReviewSheet(
+        title = R.string.wf_v1f_scan_title, close = close, busy = busy,
+        step = issue?.explanation ?: R.string.wf_v1f_scan_title,
+        actions = {
+            WfAction(R.string.wf_access_open_camera, busy = busy, onClick = onCamera)
+            WfAction(R.string.wf_v1f_back, primary = false, onClick = wfReviewDismiss(close))
+        },
+    ) {
+        if (issue != null) WfSectionTitle(issue.explanation, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Text(stringResource(R.string.wf_v1f_scan_help))
+        Text(stringResource(R.string.wf_access_privacy))
+        WfAction(R.string.wf_access_open_settings, primary = false, busy = busy, onClick = onSettings)
+        WfSectionTitle(R.string.wf_access_alternatives)
+        Text(stringResource(R.string.wf_access_photo_explain))
+        WfAction(R.string.wf_access_open_photo, primary = false, busy = busy, onClick = onPhoto)
+        Text(stringResource(if (loggedIn) R.string.wf_access_manual_in else R.string.wf_access_manual_out))
+        WfAction(R.string.wf_access_manual, primary = false, busy = busy, onClick = onManual)
+    }
+}

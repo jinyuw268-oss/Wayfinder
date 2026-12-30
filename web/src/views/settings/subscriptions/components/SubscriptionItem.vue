@@ -55,13 +55,15 @@ const updateParts = computed<Part[]>(() => {
   return parts
 })
 
-const traffic = computed(() => (status.value.traffic ? trafficInfo(status.value.traffic) : undefined))
+const traffic = computed(() => trafficInfo(status.value))
 const usageTitle = computed(() => {
   const t = status.value.traffic
-  return t ? `上传 ${formatBytes(t.uploadBytes)} · 下载 ${formatBytes(t.downloadBytes)}` : undefined
+  return t && !status.value.usageMissing
+    ? `上传 ${formatBytes(t.uploadBytes)} · 下载 ${formatBytes(t.downloadBytes)}`
+    : undefined
 })
 const barTone = computed(() => usageTone(traffic.value?.percent))
-const notices = computed(() => trafficNotices(status.value.traffic, now.value))
+const notices = computed(() => trafficNotices(traffic.value, now.value))
 
 const resultTone = computed(() => (props.result ? refreshTone(props.result) : undefined))
 
@@ -93,9 +95,13 @@ function onToggle(ev: Event) {
       </p>
 
       <div v-if="traffic" class="sub-item__usage">
-        <span class="wf-num" :title="usageTitle">
+        <span v-if="traffic.usedBytes !== undefined" class="wf-num" :title="usageTitle">
           已用 {{ formatBytes(traffic.usedBytes) }}
           <template v-if="traffic.totalBytes > 0"> / {{ formatBytes(traffic.totalBytes) }}</template>
+        </span>
+        <span v-else class="wf-secondary">{{ status.lastError ? '本次未核实用量' : '订阅未提供用量' }}</span>
+        <span v-if="traffic.usedBytes === undefined && traffic.totalBytes > 0" class="wf-num">
+          总量 {{ formatBytes(traffic.totalBytes) }}
         </span>
         <template v-if="traffic.percent !== undefined">
           <span

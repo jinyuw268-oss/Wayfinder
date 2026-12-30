@@ -16,17 +16,45 @@ const CLIENT_VALUE = 'web'
 /** 前端自己产生的错误码(请求没有拿到后端的统一错误时)。 */
 export type ClientErrorCode = 'network' | 'timeout' | 'aborted' | 'invalid_response'
 
+// 浏览器一次性定时器的上限。超大的秒数不能溢出为立即重试。
+export const MAX_RETRY_AFTER_MS = 2_147_483_647
+
+function httpDate(value: string | null): number | undefined {
+  if (!value || value.length !== 29) return undefined
+  const at = Date.parse(value)
+  return Number.isFinite(at) && new Date(at).toUTCString() === value ? at : undefined
+}
+
+function retryAfter(headers: Headers): number | undefined {
+  const value = headers.get('Retry-After')?.trim()
+  if (!value) return undefined
+  if (/^\d+$/.test(value)) return Math.min(MAX_RETRY_AFTER_MS, Number(value) * 1000)
+  const until = httpDate(value)
+  if (until === undefined) return undefined
+  const from = httpDate(headers.get('Date')) ?? Date.now()
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, until - from))
+}
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: ErrorCode | ClientErrorCode
   readonly detail?: unknown
+  /** 服务要求的等待时间，仅提供给调用方，不在此处重试。 */
+  readonly retryAfterMs?: number
 
-  constructor(status: number, code: ErrorCode | ClientErrorCode, message: string, detail?: unknown) {
+  constructor(
+    status: number,
+    code: ErrorCode | ClientErrorCode,
+    message: string,
+    detail?: unknown,
+    retryAfterMs?: number,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.detail = detail
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -46,9 +74,17 @@ function emitExpired() {
 export interface RequestOptions {
   body?: unknown
   query?: Record<string, string | number | boolean | undefined>
+  /** Single-use scope review, sent only to the protected start endpoint. */
+  review?: string
   signal?: AbortSignal
   /** 超时毫秒;缺省读 15 秒、写 60 秒。 */
   timeoutMs?: number
+  redirect?: 'error'
+  expectedStatuses?: readonly number[]
+}
+
+export function validStrictReview(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 }
 
 function buildQuery(query?: RequestOptions['query']): string {
@@ -72,10 +108,27 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
   const timeout = AbortSignal.timeout(timeoutMs)
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
   const headers: Record<string, string> = { Accept: 'application/json', [CLIENT_HEADER]: CLIENT_VALUE }
+  const startCheck = method === 'POST' && /^\/strict-devices\/[a-f0-9]{16}\/checks$/.test(path)
+  if (startCheck || opts.review !== undefined) {
+    if (
+      !startCheck ||
+      !validStrictReview(opts.review) ||
+      opts.body !== undefined ||
+      opts.query !== undefined ||
+      opts.redirect !== 'error'
+    )
+      throw new ApiError(0, 'invalid_response', '请重新核对本轮检测范围。')
+    headers['X-Wayfinder-Review'] = opts.review
+  }
   let body: string | undefined
   if (opts.body !== undefined) {
     headers['Content-Type'] = 'application/json'
     body = JSON.stringify(opts.body)
+  }
+  function transportError() {
+    if (opts.signal?.aborted) return new ApiError(0, 'aborted', '请求已取消')
+    if (timeout.aborted) return new ApiError(0, 'timeout', `请求超时（${Math.round(timeoutMs / 1000)} 秒）`)
+    return new ApiError(0, 'network', '无法连接面板服务')
   }
   let res: Response
   try {
@@ -86,24 +139,33 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
       signal,
       credentials: 'same-origin',
       cache: 'no-store',
+      ...(opts.redirect ? { redirect: opts.redirect } : {}),
     })
-  } catch (err) {
-    if (timeout.aborted) throw new ApiError(0, 'timeout', `请求超时（${Math.round(timeoutMs / 1000)} 秒）`)
-    if (opts.signal?.aborted) throw new ApiError(0, 'aborted', '请求已取消')
-    throw new ApiError(0, 'network', `无法连接面板服务：${err instanceof Error ? err.message : String(err)}`)
+  } catch {
+    throw transportError()
   }
+  if (res.status === 401) emitExpired()
+  if (opts.expectedStatuses && res.ok && !opts.expectedStatuses.includes(res.status))
+    throw new ApiError(res.status, 'invalid_response', '请求成功状态不符合预期。')
   if (res.status === 204) return undefined as T
   let data: unknown
-  const text = await res.text()
+  const wait = res.ok ? undefined : retryAfter(res.headers)
+  let text: string
+  try {
+    text = await res.text()
+  } catch {
+    // 收到响应头后，连接仍可能中断。已明确的错误状态和限流要求继续生效。
+    if (res.ok || opts.signal?.aborted) throw transportError()
+    throw new ApiError(res.status, 'invalid_response', `请求失败（HTTP ${res.status}）`, undefined, wait)
+  }
   try {
     data = text ? JSON.parse(text) : undefined
   } catch {
-    throw new ApiError(res.status, 'invalid_response', `响应不是合法 JSON（HTTP ${res.status}）`)
+    throw new ApiError(res.status, 'invalid_response', `响应不是合法 JSON（HTTP ${res.status}）`, undefined, wait)
   }
   if (res.ok) return data as T
-  if (res.status === 401) emitExpired()
-  if (isErrorBody(data)) throw new ApiError(res.status, data.error.code, data.error.message, data.error.detail)
-  throw new ApiError(res.status, 'invalid_response', `请求失败（HTTP ${res.status}）`)
+  if (isErrorBody(data)) throw new ApiError(res.status, data.error.code, data.error.message, data.error.detail, wait)
+  throw new ApiError(res.status, 'invalid_response', `请求失败（HTTP ${res.status}）`, undefined, wait)
 }
 
 export interface StreamHandlers<T> {

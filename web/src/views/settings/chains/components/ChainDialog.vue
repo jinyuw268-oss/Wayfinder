@@ -6,8 +6,15 @@
 import { computed, ref, useId, watch } from 'vue'
 import { api, type Chain } from '@/api'
 import WfDialog from '@/components/WfDialog.vue'
-import { SwitchRow, describeError, useAction, useCloseGuard, useFieldErrors, useRefCatalog } from '@/views/shared'
-import ColorPicker from '@/views/shared/ColorPicker.vue'
+import {
+  OutboundIdentityFields,
+  SwitchRow,
+  describeError,
+  useAction,
+  useCloseGuard,
+  useFieldErrors,
+  useRefCatalog,
+} from '@/views/shared'
 import HopsEditor from './HopsEditor.vue'
 import {
   DISABLE_DETAIL,
@@ -95,27 +102,13 @@ const hopErrors = computed(() => errors.value.hopRefs.map((e, i) => e ?? fields.
     @close="onClose"
   >
     <form :id="`${uid}-form`" class="chain-dialog" novalidate @submit.prevent="onSave">
-      <div class="wf-field">
-        <label :for="`${uid}-name`" class="wf-field__label">名称</label>
-        <input
-          :id="`${uid}-name`"
-          v-model="form.name"
-          type="text"
-          class="wf-input"
-          autocomplete="off"
-          :aria-invalid="nameError ? 'true' : undefined"
-          :aria-describedby="`${uid}-name-hint${nameError ? ` ${uid}-name-error` : ''}`"
-        />
-        <p :id="`${uid}-name-hint`" class="wf-field__hint">不能与节点、组或链重名。</p>
-        <p v-if="nameError" :id="`${uid}-name-error`" class="wf-field__error">{{ nameError }}</p>
-      </div>
-      <div v-if="form.color !== undefined" class="wf-field">
-        <span class="wf-field__label">线路颜色</span>
-        <p class="wf-field__hint">
-          {{ form.markNumber === undefined ? '编号保存后分配，不能改。' : `编号 ${form.markNumber}，不能改。` }}
-        </p>
-        <ColorPicker v-model="form.color" />
-      </div>
+      <OutboundIdentityFields
+        v-model:name="form.name"
+        v-model:color="form.color"
+        :name-id="`${uid}-name`"
+        :mark-number="form.markNumber"
+        :error="nameError"
+      />
       <SwitchRow v-model="form.enabled" title="启用" :description="DISABLE_EFFECT" :help="DISABLE_DETAIL" />
 
       <section class="chain-dialog__section" :aria-labelledby="`${uid}-hops`">

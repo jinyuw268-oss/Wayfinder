@@ -189,6 +189,7 @@ func mergeLocked(st *subState, sub model.Subscription, fetched []string, results
 	pos := linkPositions(sub)
 	ok := true
 	var errs []string
+	loaded, usage := false, false
 	for i, r := range results {
 		fp := linkFingerprint(fetched[i])
 		idx, keep := pos[fp]
@@ -205,8 +206,16 @@ func mergeLocked(st *subState, sub model.Subscription, fetched []string, results
 			st.links[fp] = r.data
 		}
 		st.linkOK[fp] = true
+		loaded = true
 		if r.traffic != nil {
-			st.traffic = r.traffic
+			st.traffic, usage = r.traffic, r.usage
+		}
+	}
+	// 没给出流量头时总量与到期沿用上次的信息,用量标为未提供,展示端据此不显示旧数。
+	if loaded {
+		st.usage = usageReported
+		if !usage {
+			st.usage = usageAbsent
 		}
 	}
 	pruneLinksLocked(st, pos)

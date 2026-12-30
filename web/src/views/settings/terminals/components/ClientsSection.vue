@@ -126,6 +126,7 @@ const rowKey = (c: LanClient) => `${c.ip}|${c.mac ?? ''}`
                       type="button"
                       class="wf-btn wf-btn--sm"
                       :aria-label="`为它新建策略：${c.hostname || c.ip}`"
+                      :disabled="resource.loading.value || resource.stale.value || !!resource.error.value"
                       @click="emit('create', c)"
                     >
                       <Plus :size="14" aria-hidden="true" />为它新建策略

@@ -3,7 +3,7 @@
 import { computed, ref, shallowRef, useId } from 'vue'
 import { api, type SubscriptionImport, type SubscriptionView } from '@/api'
 import WfDialog from '@/components/WfDialog.vue'
-import { describeError, useAction, useCloseGuard } from '@/views/shared'
+import { NameField, describeError, useAction, useCloseGuard } from '@/views/shared'
 import ContentField from './ContentField.vue'
 
 const emit = defineEmits<{ close: []; saved: [view: SubscriptionView] }>()
@@ -53,17 +53,7 @@ async function onSubmit() {
   >
     <form :id="`${uid}-form`" class="import-form" novalidate @submit.prevent="onSubmit">
       <p class="wf-secondary import-form__intro">存成一条本地内容订阅。只保存在路由器上。不会自动更新。</p>
-      <div class="wf-field">
-        <label :for="`${uid}-name`" class="wf-field__label">名称</label>
-        <input
-          :id="`${uid}-name`"
-          v-model="name"
-          class="wf-input"
-          autocomplete="off"
-          :aria-invalid="submitted && errors.name ? 'true' : undefined"
-        />
-        <p v-if="submitted && errors.name" class="wf-field__error">{{ errors.name }}</p>
-      </div>
+      <NameField :id="`${uid}-name`" v-model="name" :error="submitted ? errors.name : undefined" />
       <ContentField
         v-model="content"
         label="内容"

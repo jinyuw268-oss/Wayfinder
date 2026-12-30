@@ -6,10 +6,11 @@
 #       → 校验文件与自检 → 打印产物清单、大小与 SHA-256。
 #
 # 用法:packaging/build.sh [输出目录]   缺省 out/package;在 Linux(WSL)里以普通用户运行。
-#       必须在 git 工作区里运行:版本号取自 git,来源核查门禁也从 git 取文件清单;取不到 git 信息即报错退出。
+#       请从仓库根目录使用 bash build.sh。源码归档解压后由该入口提供独立的 Git 元数据。
 #       输出目录须为空、不存在,或只有上次打包的产物;在仓库里时只能放在 out/ 或 .build-cache/ 下。
 # 产物:wayfinder-<version>-linux-amd64.tar.gz 与 .sha256、install.sh(与包内的逐字节相同)、
 #       wayfinder-kernel-src-<内核版本>.tar.gz 与 .sha256(内核对应源码,不进安装包);
+#       wayfinder-remote-owner-<version>-x86_64.tar.gz 与 .sha256(单独安装、默认关闭的管理扩展);
 #       另有解开的包目录 wayfinder-<version>-linux-amd64/,便于冒烟与检查(不算交付物)。
 # 开始时先删掉输出目录里上次的这些产物;全部先在临时目录里做好并自检,成功后才换进输出目录,
 # 任何一步失败都以非零码退出,输出目录里不留安装包(也不留上次的)。内核构建的输出留在
@@ -18,9 +19,9 @@
 # 环境变量:
 #   WAYFINDER_GO            go 可执行文件(缺省 PATH 里的 go);按 go.mod 的 toolchain 行取对应版本的工具链
 #   WAYFINDER_VERSION       覆盖 version
-#   WAYFINDER_BUILD_CODE    覆盖 buildCode(只给测试造新旧两个版本用)
+#   WAYFINDER_BUILD_CODE    覆盖 buildCode（正整数）
 #   WAYFINDER_SKIP_WEB_BUILD  为 1 时沿用已构建的 web/dist/app(如前端已在 Windows 侧构建,
-#                             避免在 WSL 里重装 node_modules 覆盖掉 Windows 侧的原生依赖)
+#                             仍需备妥 web/node_modules/uqr 供独立管理扩展使用)
 #   WAYFINDER_KERNEL_DIR    沿用上次内核构建的输出目录,跳过内核构建(核对它与当前的内核构建输入一致:kernel/versions.conf、
 #                           面板 go.sum 里上游主模块的校验值、kernel/patches/、kernel/overlay/、两个内核构建脚本与
 #                           许可登记表,不一致即失败)
@@ -28,7 +29,7 @@
 #   WAYFINDER_PRIVATE_DENYLIST  私有禁用清单(来源核查门禁使用)
 #   TMPDIR                  临时目录(缺省 /tmp,须在 Linux 文件系统上;构建内核时约需 1.5 GB)
 #
-# version 缺省为 0.0.0-dev.<提交时间 UTC YYYYMMDDhhmmss>+<7 位提交号>;有 vX.Y.Z 形式的标签时取 git describe
+# 根目录 build.sh 缺省使用 0.1.0，直接运行本脚本时 version 缺省为 0.0.0-dev.<提交时间 UTC YYYYMMDDhhmmss>+<7 位提交号>;有 vX.Y.Z 形式的标签时取 git describe
 # 的结果(去掉前导 v);工作区有未提交改动时末尾加 .dirty。buildCode 与 builtAt 都取提交时间(SOURCE_DATE_EPOCH),
 # 同一提交两次打包的结果逐字节相同。
 set -euo pipefail
@@ -66,6 +67,7 @@ cd "$REPO"
 clean_out() {
   local f
   for f in "$OUT"/wayfinder-*-linux-amd64.tar.gz "$OUT"/wayfinder-*-linux-amd64.tar.gz.sha256 \
+    "$OUT"/wayfinder-remote-owner-*-x86_64.tar.gz "$OUT"/wayfinder-remote-owner-*-x86_64.tar.gz.sha256 \
     "$OUT"/wayfinder-kernel-src-*.tar.gz "$OUT"/wayfinder-kernel-src-*.tar.gz.sha256 "$OUT"/install.sh; do
     if [[ -f $f || -L $f ]]; then rm -f -- "$f"; fi
   done
@@ -101,6 +103,7 @@ if [[ -e $OUT ]]; then
     entry="${entry##*/}"
     case "$entry" in
       install.sh | wayfinder-*-linux-amd64 | wayfinder-*-linux-amd64.tar.gz | wayfinder-*-linux-amd64.tar.gz.sha256 | \
+        wayfinder-remote-owner-*-x86_64.tar.gz | wayfinder-remote-owner-*-x86_64.tar.gz.sha256 | \
         wayfinder-kernel-src-*.tar.gz | wayfinder-kernel-src-*.tar.gz.sha256 | .wayfinder-publish.*) ;;
       *) die "输出目录 $OUT 里有不是本脚本产出的「$entry」，不覆盖（换一个空目录，或先清理）" ;;
     esac
@@ -178,6 +181,7 @@ if [[ -n $KDIR_ARG ]]; then
 fi
 
 top="wayfinder-$version-linux-amd64"
+owner="wayfinder-remote-owner-$version-x86_64.tar.gz"
 echo "   version=$version buildCode=$build_code commit=$commit dirty=$dirty_flag builtAt=$built_at"
 W="$(mktemp -d "${TMPDIR:-/tmp}/wayfinder-package.XXXXXX")"
 S="$W/stage/$top"
@@ -210,6 +214,16 @@ env -u GOEXPERIMENT -u GOFIPS140 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v
   -ldflags "-s -w -buildid= -X $pkg.Version=$version -X $pkg.Commit=$commit -X $pkg.BuildTime=$built_at" \
   -o "$S/bin/wayfinder" ./cmd/wayfinder || die "面板构建失败"
 "$TOOL" elf -go "$want_go" "$S/bin/wayfinder" || die "面板不是按要求构建的 linux/amd64 静态可执行文件"
+
+step "独立管理扩展"
+env -u GOEXPERIMENT -u GOFIPS140 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$GO" build -trimpath -buildvcs=false \
+  -ldflags "-s -w -buildid= -X $pkg.Version=$version -X $pkg.Commit=$commit -X $pkg.BuildTime=$built_at" \
+  -o "$W/wayfinder-remote" ./cmd/wayfinder-remote || die "管理入口构建失败"
+"$TOOL" elf -go "$want_go" "$W/wayfinder-remote" || die "管理入口静态文件核对失败"
+python3 -B packaging/openwrt-remote-product/build-owner-extension.py --arch x86_64 \
+  --ingress "$W/wayfinder-remote" --ingress-sha256 "$(sha256 "$W/wayfinder-remote")" \
+  --output "$W/out/$owner" || die "管理扩展打包失败，请检查 Python 3 和 web/node_modules/uqr"
+(cd "$W/out" && sha256sum "$owner" >"$owner.sha256")
 
 step "内核"
 if [[ -n $KDIR ]]; then
@@ -265,7 +279,15 @@ actual="$(cd "$D" && find . -type f ! -path ./SHA256SUMS | sed 's#^\./##' | sort
     if [[ -e $f && "$(stat -c %a "$f")" != 755 ]]; then die "$f 的权限应为 0755"; fi
   done
 )
-(cd "$W/out" && sha256sum --check --strict --quiet "$top.tar.gz.sha256" "$ksrc.sha256") || die "外层 .sha256 核对未通过"
+(cd "$W/out" && sha256sum --check --strict --quiet "$top.tar.gz.sha256" "$ksrc.sha256" "$owner.sha256") || die "外层 .sha256 核对未通过"
+mkdir "$W/owner"
+tar -xzf "$W/out/$owner" -C "$W/owner"
+(
+  cd "$W/owner"
+  sha256sum --check --strict --quiet SHA256SUMS || die "管理扩展内层摘要核对失败"
+  cmp -s wayfinder-remote "$W/wayfinder-remote" || die "管理入口与构建结果不一致"
+  [[ $(cat arch) == x86_64 && -x install.sh && -x service && -x wayfinder-remote ]] || die "管理扩展架构或权限不符"
+)
 cmp -s "$W/out/install.sh" "$D/install.sh" || die "独立的 install.sh 与包内的不同"
 "$TOOL" elf -go "$want_go" "$D/bin/wayfinder" || die "bin/wayfinder 不是按要求构建的 linux/amd64 静态可执行文件"
 "$TOOL" elf -go "$kgo" "$D/bin/kernel" || die "bin/kernel 不是按要求构建的 linux/amd64 静态可执行文件"
@@ -285,7 +307,7 @@ PUB="$OUT/.wayfinder-publish.$$"
 mkdir "$PUB"
 cp -R "$W/out/." "$PUB/"
 PUBLISHING=1
-for f in "$ksrc" "$ksrc.sha256" install.sh "$top" "$top.tar.gz.sha256" "$top.tar.gz"; do
+for f in "$ksrc" "$ksrc.sha256" "$owner" "$owner.sha256" install.sh "$top" "$top.tar.gz.sha256" "$top.tar.gz"; do
   mv -- "$PUB/$f" "$OUT/$f"
 done
 PUBLISHING=0
@@ -293,7 +315,7 @@ rmdir "$PUB"
 PUB=""
 
 step "完成：$OUT"
-for f in "$top.tar.gz" "$top.tar.gz.sha256" install.sh "$ksrc" "$ksrc.sha256"; do
+for f in "$top.tar.gz" "$top.tar.gz.sha256" install.sh "$ksrc" "$ksrc.sha256" "$owner" "$owner.sha256"; do
   printf '   %s  %s 字节  sha256 %s\n' "$f" "$(stat -c %s "$OUT/$f")" "$(sha256 "$OUT/$f")"
 done
 printf '   包内 bin/wayfinder %s 字节，bin/kernel %s 字节；包内文件共 %s 字节（installedBytes）\n' \

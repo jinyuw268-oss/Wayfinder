@@ -62,7 +62,7 @@ const MODE_TEXT: Record<TProxyMode, { badge?: string; desc: string }> = {
     desc: '只经 TUN 网卡接管流量。「自动重定向」用不了时的备选，开销略高。',
   },
   off: {
-    desc: '不接管局域网流量，只保留本机入站；共享网络、诊断等仍可使用。',
+    desc: '不接管局域网流量，只保留本机入站。共享网络、诊断等仍可使用。',
   },
 }
 const modeOptions = tProxyModeValues.map((value) => ({ value, ...MODE_TEXT[value], title: tproxyMode[value].label }))
@@ -246,7 +246,7 @@ function onToggle(ev: Event) {
                 <option v-for="p in PORT_MODES" :key="p.value" :value="p.value">{{ p.label }}</option>
               </select>
               <p :id="`${uid}-pf-hint`" class="wf-field__hint">
-                直连的连接仍经过内核，只是不走代理；按端口筛选排在分流条目之前。
+                直连的连接仍经过内核，只是不走代理。按端口筛选排在分流条目之前。
               </p>
               <p v-if="fields.at('portFilter.mode')" :id="`${uid}-pf-error`" class="wf-field__error">
                 {{ fields.at('portFilter.mode') }}
@@ -380,7 +380,7 @@ function onToggle(ev: Event) {
                 v-model="form.tun.strictRoute"
                 class="tp__wide"
                 title="严格路由"
-                description="不让流量绕开 TUN 网卡，避免泄露；少数环境下可能影响本机访问局域网。"
+                description="不让流量绕开 TUN 网卡，避免泄露。少数环境下可能影响本机访问局域网。"
               />
             </div>
           </details>

@@ -63,7 +63,7 @@ const errors = computed<Errors>(() => {
     dnsInboundPort: validatePort(f.dnsInboundPort),
   }
   if (f.clashApiSecret.trim() === '' && savedSecret.value !== '') {
-    e.clashApiSecret = '不能留空。要保留原密钥，请恢复成原来的占位值；要更换，请填写新密钥。'
+    e.clashApiSecret = '不能留空。要保留原密钥，请恢复成原来的占位值。要更换，请填写新密钥。'
   }
   const apiPort = listenPort(f.clashApiListen)
   if (!e.localInboundPort && apiPort === f.localInboundPort) e.localInboundPort = '不能与管理接口的端口相同。'
@@ -143,7 +143,7 @@ async function onSave() {
             <SecretField
               v-model="form.clashApiSecret"
               label="管理接口密钥"
-              hint="这里显示的是占位值，不是真实密钥。不改动直接保存会保留原来的密钥；填入新的内容则改用新密钥。"
+              hint="这里显示的是占位值，不是真实密钥。不改动直接保存会保留原来的密钥。填入新的内容则改用新密钥。"
               :error="errors.clashApiSecret"
             />
 

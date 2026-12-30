@@ -3,11 +3,13 @@ package strictproxy
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"wayfinder/internal/apiregistry"
 	"wayfinder/internal/model"
 	"wayfinder/internal/ports"
 	"wayfinder/internal/settings"
+	"wayfinder/internal/strictchecks"
 )
 
 type service interface {
@@ -41,8 +43,32 @@ func startModule(ctx context.Context, env *ports.Env) error {
 	if err != nil {
 		return err
 	}
-	m := newManager(store, nodes, platformBackend(env.Paths), persistentGuard)
+	if err := registerLocalPairProvider(env); err != nil {
+		return err
+	}
+	backend := platformBackend(env.Paths)
+	if owner, e := ports.Lookup[PairLocalOwnerProvider](env.Hub); e == nil && owner != nil {
+		backend = withLocalPairOwner(backend, owner, time.Now)
+	}
+	m, err := newSingleOutletManager(ctx, env, store, nodes, backend, persistentGuard)
+	if err != nil {
+		return err
+	}
+	if auth, e := ports.Lookup[PairLocalReturnAuthorizer](env.Hub); e == nil && auth != nil {
+		control, e := NewLocalPairReturnControl(m, auth)
+		if e != nil {
+			return e
+		}
+		ports.Provide[PairLocalReturnControl](env.Hub, control)
+		if review, ok := auth.(*PairReview); ok && review != nil {
+			m.pairReview = review
+			m.pairReturn = control
+		}
+	}
 	ports.Provide[service](env.Hub, m)
+	if p, ok := any(m).(strictchecks.ProtectionSource); ok {
+		ports.Provide[strictchecks.ProtectionSource](env.Hub, p)
+	}
 	cancel := store.Subscribe(func(c settings.Change) {
 		if c.Has(settings.SectionStrictDevices) || c.Has(settings.SectionChains) || c.Has(settings.SectionSubscriptions) {
 			m.trigger()
@@ -52,6 +78,24 @@ func startModule(ctx context.Context, env *ports.Env) error {
 		defer cancel()
 		m.run(ctx)
 	}()
+	return nil
+}
+
+// Only a separately configured, trusted local pair authority may enable this
+// assembly. Ordinary device checks and imported settings cannot provision it.
+func registerLocalPairProvider(env *ports.Env) error {
+	if _, err := ports.Lookup[PairLocalOwnerProvider](env.Hub); err == nil {
+		return nil
+	}
+	authority, err := ports.Lookup[PairLinuxAuthority](env.Hub)
+	if err != nil || authority == nil {
+		return nil
+	}
+	provider, err := NewLinuxPairLocalOwnerProvider(env.Paths, authority)
+	if err != nil {
+		return err
+	}
+	ports.Provide[PairLocalOwnerProvider](env.Hub, provider)
 	return nil
 }
 

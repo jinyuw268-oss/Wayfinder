@@ -201,11 +201,13 @@ type scheduler struct {
 	reloadAgain bool
 	storeDown   bool
 
-	queue   [tierCount][]*job
-	running [tierCount]int
-	jobs    map[jobKey]*job
-	testing map[string]int
-	latest  map[string]model.NodeProbe
+	queue                      [tierCount][]*job
+	running                    [tierCount]int
+	jobs                       map[jobKey]*job
+	testing                    map[string]int
+	latest                     map[string]model.NodeProbe
+	productRouteTags           map[string]struct{}
+	productRouteGenerationSeen *ports.ProductRouteGeneration
 	// kq 目标内核的测速队列信息(noteKernelQueue 更新);groupsRunning 在测的组测速个数。
 	kq            kernelQueue
 	groupsRunning int
@@ -549,6 +551,7 @@ func (s *scheduler) run(j *job) {
 	var (
 		res   ports.DelayResult
 		group map[string]ports.DelayResult
+		route *ports.ProductRouteGeneration
 	)
 	clash, err := ports.Lookup[ports.Clash](s.hub)
 	if err == nil {
@@ -560,16 +563,23 @@ func (s *scheduler) run(j *job) {
 		if j.key.kind == kindGroup {
 			group, err = clash.GroupDelay(ctx, j.key.tag, p)
 		} else {
+			if j.key.kind == kindNode {
+				route = s.productRouteGeneration(ctx)
+				p.ProveFreshProductRoute = route != nil
+			}
 			res, err = clash.NodeDelay(ctx, j.key.tag, p)
+			if route != nil && (!res.ProductRouteFresh || s.productRouteGeneration(ctx) != route) {
+				route = nil
+			}
 		}
 		cancel()
 	}
-	s.finish(j, res, group, err)
+	s.finish(j, res, group, route, err)
 }
 
 // finish 记下结果并归还名额。出错时不记结论(保留该标签上一次的结论);错误是内核不可达或依赖未就绪时,
 // 把这一项所属批次里还在排队的项撤下。网络检测的项只把判定交给等待者。
-func (s *scheduler) finish(j *job, res ports.DelayResult, group map[string]ports.DelayResult, err error) {
+func (s *scheduler) finish(j *job, res ports.DelayResult, group map[string]ports.DelayResult, route *ports.ProductRouteGeneration, err error) {
 	now := s.clk.Now()
 	tag := j.key.tag
 	var done []*batch
@@ -588,16 +598,21 @@ func (s *scheduler) finish(j *job, res ports.DelayResult, group map[string]ports
 		}
 	}
 	concluded := false
+	if err != nil && j.key.kind == kindNode {
+		s.markProductRouteLocked(tag, nil)
+	}
 	if err == nil {
 		switch j.key.kind {
 		case kindNode:
 			j.probe = judge(res, j.accept, s.cfg.SlowThresholdMs, now)
 			s.latest[tag] = j.probe
+			s.markProductRouteLocked(tag, route)
 			concluded = true
 			startRecheck = j.recheck && !passed(j.probe) && s.claimRecheckLocked(tag)
 		case kindGroup:
 			for member, r := range group {
 				s.latest[member] = judge(r, j.accept, s.cfg.SlowThresholdMs, now)
+				s.markProductRouteLocked(member, nil)
 			}
 		case kindCheck:
 			j.probe = judge(res, j.accept, s.cfg.SlowThresholdMs, now)

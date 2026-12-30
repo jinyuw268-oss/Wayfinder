@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_change_preview">仅见预览，请核对原操作</string>
+    <string name="wf_change_preparing">正在准备</string>
+    <string name="wf_change_check_paused">等待确认出口检查，保持暂停</string>
+    <string name="wf_change_pending">试用中，等待确认</string>
+    <string name="wf_change_committing">正在提交</string>
+    <string name="wf_change_confirmed">已确认，请重新同步核对</string>
+    <string name="wf_change_rolling_back">正在回滚</string>
+    <string name="wf_change_rolled_back">已回滚，请核对原状态</string>
+    <string name="wf_change_expired">已过期，请核对状态</string>
+    <string name="wf_change_conflict">发生冲突，请读取最新版本</string>
+    <string name="wf_change_local">请由本地管理员处理，勿重复提交</string>
+    <string name="wf_change_record">服务端记录：%1$s · %2$s</string>
+    <string name="wf_change_operation">操作编号：%1$s</string>
+    <string name="wf_change_deadline">服务端确认截止：%1$s</string>
+    <string name="wf_change_store_notice">提交前将加密保存一条查询引用，保留 24 小时。重新打开应用后只能查询结果，不能继续旧审批。</string>
+    <string name="wf_change_store_failed">未能安全保存查询引用，本次没有提交。请核对系统锁屏和本机存储后重新预览。</string>
+    <string name="wf_change_stored_readonly">上次维护只能查询结果。若试用尚未结束，请在可信本地面板核对。</string>
+    <string name="wf_change_stored_query">查询上次维护结果</string>
+    <string name="wf_change_stored_failed">未能核对原操作。请确认当前路由器和本机授权，勿重复提交。</string>
+    <string name="wf_change_stored_locked">请先解锁本机再查询上次维护。</string>
+    <string name="wf_change_close_sync">关闭记录并重新同步</string>
+</resources>

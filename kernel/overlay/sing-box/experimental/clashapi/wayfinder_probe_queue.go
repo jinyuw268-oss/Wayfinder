@@ -40,7 +40,7 @@ func wayfinderProbeQueue(server *Server) *urltest.ProbeQueue {
 }
 
 // wayfinderProbeProxy 测一个出站(按其当前选中的节点 realTag 记录)。probed 为 false 表示直接用了比 since 新的结果。
-func wayfinderProbeProxy(server *Server, r *http.Request, proxy adapter.Outbound, realTag, link string, expected urltest.StatusSet, timeout time.Duration) (urltest.ProbeResult, bool) {
+func wayfinderProbeProxy(server *Server, w http.ResponseWriter, r *http.Request, proxy adapter.Outbound, realTag, link string, expected urltest.StatusSet, timeout time.Duration) (urltest.ProbeResult, bool) {
 	if timeout <= 0 {
 		return urltest.ProbeResult{Err: context.DeadlineExceeded, TimedOut: true}, false
 	}
@@ -52,15 +52,22 @@ func wayfinderProbeProxy(server *Server, r *http.Request, proxy adapter.Outbound
 		}
 	}
 	priority := urltest.ParseProbePriority(query.Get("priority"), urltest.ProbeInteractive)
-	return queue.Submit(r.Context(), priority, urltest.ProbeTarget{
+	nonce := wayfinderProductProbeNonce(r.Header.Values(wayfinderProductProbeNonceHeader), proxy, realTag)
+	result := queue.Submit(r.Context(), priority, urltest.ProbeTarget{
 		Tag:      realTag,
 		Link:     link,
 		Expected: expected,
 		Timeout:  timeout,
 		Dial: func(ctx context.Context) urltest.ProbeResult {
-			return urltest.ProbeOutbound(ctx, proxy, link, expected)
+			result := urltest.ProbeOutbound(ctx, proxy, link, expected)
+			result.ProductCaptureNonce = nonce
+			return result
 		},
-	}), true
+	})
+	if result.Err == nil && nonce != "" && nonce == result.ProductCaptureNonce {
+		w.Header().Set(wayfinderProductProbeNonceHeader, nonce)
+	}
+	return result, true
 }
 
 // wayfinderProbeGroup 测一个组的全部成员。urltest 组跑(或加入)它自己的一轮,用它自己的地址与可接受状态码;

@@ -1,0 +1,5 @@
+config service 'main'
+    option owner_enabled '0'
+    option enabled '0'
+    option connector_enabled '0'
+    option port '24876'

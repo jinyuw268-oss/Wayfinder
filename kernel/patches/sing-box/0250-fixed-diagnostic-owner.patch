@@ -1,0 +1,66 @@
+Guard default-off fixed diagnostics with the real native owner lifecycle.
+
+--- a/adapter/outbound/manager.go
++++ b/adapter/outbound/manager.go
+@@ -22,12 +22,17 @@
+-	logger                  log.ContextLogger
+-	registry                adapter.OutboundRegistry
+-	endpoint                adapter.EndpointManager
+-	defaultTag              string
+-	access                  sync.RWMutex
+-	started                 bool
+-	stage                   adapter.StartStage
+-	outbounds               []adapter.Outbound
+-	outboundByTag           map[string]adapter.Outbound
+-	dependByTag             map[string][]string
+-	defaultOutbound         adapter.Outbound
+-	defaultOutboundFallback func() (adapter.Outbound, error)
++	logger                    log.ContextLogger
++	registry                  adapter.OutboundRegistry
++	endpoint                  adapter.EndpointManager
++	defaultTag                string
++	access                    sync.RWMutex
++	started                   bool
++	stage                     adapter.StartStage
++	outbounds                 []adapter.Outbound
++	outboundByTag             map[string]adapter.Outbound
++	dependByTag               map[string][]string
++	defaultOutbound           adapter.Outbound
++	defaultOutboundFallback   func() (adapter.Outbound, error)
++	fixedDiagnosticRegistry   fixedAdmissionRegistry
++	fixedDiagnosticOwners     map[string]*fixedManagerRecord
++	fixedDiagnosticGeneration uint64
++	fixedDiagnosticReady      bool
++	fixedDiagnosticClosing    bool
+@@ -91,0 +97,5 @@
++	}
++	if stage == adapter.StartStateStarted {
++		m.access.Lock()
++		m.fixedDiagnosticReady = m.started && !m.fixedDiagnosticClosing
++		m.access.Unlock()
+@@ -174,0 +185,4 @@
++	if !m.closeFixedDiagnosticsLocked() {
++		m.access.Unlock()
++		return errFixedAdmissionDraining
++	}
+@@ -228,0 +243,4 @@
++	if !m.retireFixedDiagnosticLocked(tag) {
++		m.access.Unlock()
++		return errFixedAdmissionDraining
++	}
+@@ -253,0 +272,7 @@
++	// Retire known fixed owners before even starting a replacement.
++	m.access.Lock()
++	drained := m.retireFixedDiagnosticLocked(tag)
++	m.access.Unlock()
++	if !drained {
++		return errFixedAdmissionDraining
++	}
+@@ -277,0 +303,5 @@
++		// A competing Create might have published a new ownable instance.
++		if !m.retireFixedDiagnosticLocked(tag) {
++			replacedOutbound = outbound
++			return errFixedAdmissionDraining
++		}
+@@ -289,0 +320 @@
++	m.publishFixedDiagnosticLocked(tag, outbound)

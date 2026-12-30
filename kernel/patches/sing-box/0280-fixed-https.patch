@@ -1,0 +1,10 @@
+Register the dedicated HTTPS diagnostic outbound and start its inherited control port only after the manager becomes ready.
+
+--- a/include/registry.go
++++ b/include/registry.go
+@@ -89,0 +90 @@
++	outbound.RegisterWayfinderFixed(registry)
+--- a/adapter/outbound/manager.go
++++ b/adapter/outbound/manager.go
+@@ -101,0 +102 @@
++		startWayfinderFixed(m)

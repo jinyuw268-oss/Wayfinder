@@ -43,7 +43,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	docs, err := parseDocs(root, "internal/model", "internal/settings")
+	docs, err := parseDocs(root, "internal/model", "internal/settings", "internal/strictchecks")
 	if err != nil {
 		fail(err)
 	}
@@ -228,6 +228,8 @@ var (
 		"settings.DNS": "DNSSettings", "settings.TProxy": "TProxySettings", "settings.Routing": "RoutingSettings",
 		"settings.Auth": "AuthSettings", "settings.Document": "SettingsDocument", "settings.Section": "SettingsSection",
 		// 与浏览器全局类型同名的改名:Error、Event、Node。
+		"strictchecks.Run": "StrictCheckRun", "strictchecks.Report": "StrictCheckReport", "strictchecks.Observation": "StrictCheckObservation",
+		"strictchecks.Source": "StrictCheckSource", "strictchecks.State": "StrictCheckState", "strictchecks.Environment": "StrictCheckEnvironment", "strictchecks.Status": "StrictCheckStatus",
 		"model.Error": "ErrorInfo", "model.Event": "PanelEvent", "model.Node": "ProxyNode",
 	}
 	pathParamRE = regexp.MustCompile(`\{([a-zA-Z]+)\}`)
@@ -555,8 +557,19 @@ func (g *gen) endpointsFile(eps []apiregistry.Endpoint) []byte {
 			args = append(args, "query?: "+query)
 			opts = append(opts, "query")
 		}
+		if ep.ID == apiregistry.EpStrictCheckStart {
+			args = append(args, "review: string")
+			opts = append(opts, "review")
+		}
 		args = append(args, "signal?: AbortSignal")
 		opts = append(opts, "signal")
+		if ep.LocalCheck {
+			status := strconv.Itoa(ep.SuccessStatus())
+			if ep.ID == apiregistry.EpStrictCheckStart {
+				status = "200, 202"
+			}
+			opts = append(opts, "redirect: 'error'", "expectedStatuses: ["+status+"]")
+		}
 		resp := g.ref(ep.Response)
 		fmt.Fprintf(&b, "export function %s(%s): Promise<%s> {\n  return request<%s>('%s', %s, { %s })\n}\n\n",
 			ep.ID, strings.Join(args, ", "), resp, resp, ep.Method, path, strings.Join(opts, ", "))

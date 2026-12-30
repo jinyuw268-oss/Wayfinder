@@ -30,10 +30,11 @@ type crashState struct {
 
 // relaunch 下一次自动拉起做什么。
 type relaunch struct {
-	fallback bool                     // 起直连兜底(由当前设置重新生成)
-	config   []byte                   // 否则沿用崩溃前的正常配置
-	genCaps  []model.KernelCapability // 正常配置生成时依据的能力
-	why      *model.Error             // 起直连兜底的原因
+	fallback   bool                     // 起直连兜底(由当前设置重新生成)
+	config     []byte                   // 否则沿用崩溃前的正常配置
+	genCaps    []model.KernelCapability // 正常配置生成时依据的能力
+	why        *model.Error             // 起直连兜底的原因
+	routeProof productRouteProof
 }
 
 // supervise 盯住一个已就绪的进程。
@@ -57,7 +58,7 @@ func (m *Manager) onExit(rk *runningKernel) {
 	m.mu.Unlock()
 	reason := "内核意外退出（" + exitText(rk.p.ExitErr()) + "）：" + rk.out.tail(3)
 	m.log.Warn("kernel exited unexpectedly", "pid", rk.pid, "reason", reason)
-	m.crashed(relaunch{fallback: rk.fallback, config: rk.config, genCaps: rk.genCaps}, reason, time.Since(rk.startedAt))
+	m.crashed(relaunch{fallback: rk.fallback, config: rk.config, genCaps: rk.genCaps, routeProof: rk.productRouteProof}, reason, time.Since(rk.startedAt))
 }
 
 // crashed 记一次崩溃(自动拉起失败也算一次启动后立即崩溃),决定下一步并安排退避。调用方持有 opMu。
@@ -168,7 +169,7 @@ func (m *Manager) relaunchNormal(ctx context.Context, next relaunch) *model.Erro
 	if err := writeFileAtomic(m.path(fileRunning), next.config); err != nil {
 		return model.Errorf(model.CodeInternal, "无法写入 %s：%s", fileRunning, clipReason(err.Error(), 200))
 	}
-	return m.launch(ctx, launchSpec{config: next.config, view: view, genCaps: next.genCaps})
+	return m.launch(ctx, launchSpec{config: next.config, view: view, genCaps: next.genCaps, routeProof: next.routeProof})
 }
 
 // markDirty 等待自动重启期间收到下发请求:记下,重启成功后补一次部署。

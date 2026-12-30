@@ -1,0 +1,26 @@
+Publish a private, read-only applied DNS lifecycle snapshot after runtime rules commit. Invalidate at the start of replacement or close; only publish health at the started stage.
+
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -38,0 +39 @@
++	wayfinderDomain       *wayfinderDomainReporter
+@@ -135,0 +137,8 @@
++		r.rulesAccess.Lock()
++		if !r.closing {
++			if r.wayfinderDomain == nil {
++				r.wayfinderDomain = wayfinderOpenDomainReport()
++			}
++			r.wayfinderDomain.begin()
++		}
++		r.rulesAccess.Unlock()
+@@ -154,0 +164 @@
++		r.wayfinderDomain.commit(r.ctx, r.rawRules, r.rules)
+@@ -161,0 +172,6 @@
++	case adapter.StartStateStarted:
++		r.rulesAccess.Lock()
++		if r.started && !r.closing {
++			r.wayfinderDomain.healthy(r)
++		}
++		r.rulesAccess.Unlock()
+@@ -172,0 +189 @@
++	r.wayfinderDomain.close()

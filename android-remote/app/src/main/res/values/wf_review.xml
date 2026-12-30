@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_review_match_first">请先核对完整指纹并勾选确认。</string>
+    <string name="wf_review_read_first">请先核对影响和回退条件并勾选确认。</string>
+    <string name="wf_review_scope_join">、</string>
+    <string name="wf_review_spoken_id">%1$s %2$s</string>
+</resources>

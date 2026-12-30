@@ -130,7 +130,7 @@ pre,
 .wf-grid {
   display: grid;
   gap: var(--wf-space-4);
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
 }
 
 /* ---- 卡片 ---- */
@@ -630,6 +630,17 @@ h4,
 }
 
 /* 倍率档与延迟档。颜色只来自 tokens。 */
+.wf-rate--plain,
+.wf-rate--high,
+.wf-rate--top {
+  font-size: var(--wf-text-section);
+}
+
+.wf-rate--plain {
+  color: var(--wf-text);
+  font-weight: var(--wf-weight-regular);
+}
+
 .wf-rate--high {
   color: var(--wf-rate-high);
   font-weight: var(--wf-weight-bold);
@@ -671,10 +682,33 @@ h4,
 }
 
 @media (max-width: 639px) {
+  :root {
+    --wf-control-height: var(--wf-touch-min);
+    --wf-control-height-sm: var(--wf-touch-min);
+  }
+
+  /* 普通表格的 height 是行高下限。切成卡片的行随内容增长。 */
+  .wf-table:not(.wf-table--cards) tr {
+    height: var(--wf-touch-min);
+  }
+
+  .wf-table--cards tr,
+  button,
+  summary,
   .wf-btn,
   .wf-btn--icon,
   .settings__tab {
     min-height: var(--wf-touch-min);
+  }
+
+  /* 扩大可点击的输入框，保留轨道和滑块原来的大小。 */
+  .wf-switch,
+  .wf-switch:checked {
+    width: var(--wf-touch-min);
+    height: var(--wf-touch-min);
+    border: solid transparent;
+    border-width: calc((var(--wf-touch-min) - 20px) / 2) calc((var(--wf-touch-min) - 36px) / 2);
+    background-clip: padding-box;
   }
 
   .wf-btn--icon {

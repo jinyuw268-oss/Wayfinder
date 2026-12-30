@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_object_pending">已有维护计划或操作。请先核对当前计划，已提交的操作可在页面顶部查看回执。</string>
+    <string name="wf_object_receipt_location">请从页面顶部打开原维护操作，核对进度和回执。请勿重复提交。</string>
+    <string name="wf_object_busy">当前操作暂不可用。请先核对上方状态或回执。</string>
+    <string name="wf_object_refresh_required">当前对象或许可待核实。请重新同步后再预览。</string>
+    <string name="wf_object_target">当前对象</string>
+    <string name="wf_object_feed_review">新增或增量同步前，请先核对候选差异。</string>
+    <string name="wf_object_feed_pending">维护期间不能准备新的订阅候选。请先核对本次计划或回执。</string>
+    <string name="wf_object_feed_unavailable">当前服务未开放此来源的候选刷新。</string>
+    <string name="wf_object_candidate_first">请先处理已有候选，再输入新的订阅凭据。</string>
+    <string name="wf_object_local_credential">此来源未开放远程替换。请在可信本地入口更换订阅凭据。</string>
+    <string name="wf_object_no_credential">当前服务不支持更换凭据，或本机未获授权。</string>
+
+    <string name="wf_object_strict_actions">严格终端操作</string>
+    <string name="wf_object_local_strict">未核实单一指定路径，请在本地面板处理。</string>
+    <string name="wf_object_preview_action">预览 · %1$s</string>
+    <string name="wf_object_check_paused">保持暂停并检查出口</string>
+    <string name="wf_object_pause_missing">未核实完整路径或暂停时的阻断状态。请重新同步。</string>
+    <string name="wf_object_pause_scope">只检查指定出口，终端保持暂停和阻断。恢复需另行授权。</string>
+    <string name="wf_object_check_unavailable">当前服务未开放此终端的主动检查。</string>
+
+    <string name="wf_object_current">当前选择</string>
+    <string name="wf_object_find_member">搜索成员别名</string>
+    <string name="wf_object_approved_group">获准的普通组成员</string>
+    <string name="wf_object_approved_chain">获准的完整链路</string>
+    <string name="wf_object_entire_chain">只能选择完整链路，不能跳过必需末跳。</string>
+    <string name="wf_object_no_members">服务未提供可选成员。</string>
+    <string name="wf_object_no_selection">当前服务不支持切换，或本机未获授权。</string>
+    <string name="wf_object_open_members">查看和搜索成员</string>
+    <string name="wf_object_preview_member">预览选择 %1$s</string>
+    <string name="wf_object_preview_chain">预览完整链路 %1$s</string>
+
+    <string name="wf_object_chain_title">两跳链路操作</string>
+    <string name="wf_object_chain_help">先选择入口，再选择与它一起获批的必需末跳。预览不会修改链路。</string>
+    <string name="wf_object_chain_unavailable">当前服务未开放此链路的检查和调整，或本机未获授权。</string>
+    <string name="wf_object_chain_missing">未取得完整的两跳路径。请重新同步后再检查或修改。</string>
+    <string name="wf_object_chain_empty">没有已批准的其他两跳组合。</string>
+    <string name="wf_object_test_chain">预览两跳检查</string>
+    <string name="wf_object_select_pair">选择入口和末跳</string>
+    <string name="wf_object_preview_pair">预览组合 %1$s</string>
+    <plurals name="wf_object_approved_exits">
+        <item quantity="other">此入口有 %1$s 个获准的末跳</item>
+    </plurals>
+</resources>

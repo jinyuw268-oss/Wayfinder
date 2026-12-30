@@ -9,8 +9,9 @@ withDefaults(
     sub?: string
     /** 次要读数,字号小一档。 */
     minor?: boolean
+    speed?: boolean
   }>(),
-  { color: undefined, sub: undefined, minor: false },
+  { color: undefined, sub: undefined, minor: false, speed: false },
 )
 </script>
 
@@ -20,7 +21,9 @@ withDefaults(
       <span v-if="color" class="figure__dot" :style="{ background: `var(${color})` }" aria-hidden="true" />
       {{ label }}
     </span>
-    <span class="figure__value wf-num" :class="{ 'figure__value--minor': minor }">{{ value }}</span>
+    <span class="figure__value wf-num" :class="{ 'figure__value--minor': minor, 'figure__value--speed': speed }">{{
+      value
+    }}</span>
     <span v-if="sub" class="figure__sub wf-num">{{ sub }}</span>
   </div>
 </template>
@@ -52,6 +55,11 @@ withDefaults(
   font-size: var(--wf-text-2xl);
   font-weight: var(--wf-weight-bold);
   line-height: var(--wf-leading-tight);
+}
+
+.figure__value--speed {
+  font-size: var(--wf-text-hero);
+  overflow-wrap: anywhere;
 }
 
 .figure__value--minor {

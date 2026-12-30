@@ -325,6 +325,7 @@ func (svc *Service) viewLocked(sub model.Subscription, loc *time.Location, now t
 		status.LastError = st.lastError
 		status.FailCount = st.failCount
 		status.Traffic = st.traffic
+		status.UsageMissing = st.usage == usageAbsent
 		if !st.lastSuccess.IsZero() {
 			t := st.lastSuccess.UTC()
 			status.UpdatedAt = &t

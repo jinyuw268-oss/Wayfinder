@@ -46,8 +46,10 @@ type Param struct {
 
 // Endpoint 一个接口的契约。
 type Endpoint struct {
-	ID     EndpointID
-	Method string
+	// LocalCheck requires the per-server loopback, session and lease gate.
+	LocalCheck bool
+	ID         EndpointID
+	Method     string
 	// Path 相对 BasePath 的路径,参数写作 {name};Absolute 为 true 时是站点根路径。
 	Path     string
 	Absolute bool

@@ -1,0 +1,14 @@
+Observe terminal reject decisions and completed fixed DoH exchanges without observing cached responses or probe traffic.
+
+--- a/dns/client.go
++++ b/dns/client.go
+@@ -717,0 +718 @@
++		wayfinderDoH(ctx, transport, message, response)
+@@ -735,0 +737 @@
++			wayfinderDoH(ctx, transport, message, response)
+--- a/dns/router.go
++++ b/dns/router.go
+@@ -761,0 +762 @@
++				wayfinderDenied(ctx, message, state.ruleIndex)
+@@ -1170,0 +1172 @@
++					wayfinderDenied(ctx, message, ruleIndex)

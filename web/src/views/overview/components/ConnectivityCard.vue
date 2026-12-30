@@ -160,7 +160,7 @@ function checkedText(r: ConnectivityReport): string {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--wf-space-2);
-  min-height: 36px;
+  min-height: var(--wf-control-height);
   padding: var(--wf-space-2) 0;
   border-top: var(--wf-border-width) solid var(--wf-border);
 }

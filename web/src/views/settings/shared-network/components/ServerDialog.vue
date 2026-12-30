@@ -8,6 +8,7 @@ import { Plus, X } from '@lucide/vue'
 import { api, sharedServerTypeValues, type SharedServer, type SharedServerType } from '@/api'
 import WfDialog from '@/components/WfDialog.vue'
 import {
+  NameField,
   IntField,
   MemberRefPicker,
   SecretField,
@@ -110,17 +111,7 @@ async function onSubmit() {
       <p v-if="dirty" class="srv-form__dirty wf-secondary" role="status">有未保存的修改</p>
 
       <div class="srv-form__row">
-        <div class="wf-field">
-          <label :for="`${uid}-name`" class="wf-field__label">名称</label>
-          <input
-            :id="`${uid}-name`"
-            v-model="form.name"
-            class="wf-input"
-            autocomplete="off"
-            :aria-invalid="shown?.name ? 'true' : undefined"
-          />
-          <p v-if="shown?.name" class="wf-field__error">{{ shown.name }}</p>
-        </div>
+        <NameField :id="`${uid}-name`" v-model="form.name" :error="shown?.name" />
         <div class="wf-field">
           <label :for="`${uid}-type`" class="wf-field__label">类型</label>
           <select

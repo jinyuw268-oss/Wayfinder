@@ -1,6 +1,6 @@
 <!--
   页面外壳(契约文件:改动需同步 contracts.lock):侧栏导航 + 内容区 + 侧栏底部运行状态(views/shell/ShellFooter.vue)。
-  平板和桌面展开七项,图标和文字都在。手机底部只留五项,名称也显示;日志、规则、指南进「更多」。
+  桌面展开七项,平板保留七个有名称的图标。手机底部只留五项,名称也显示;日志、规则、指南进「更多」。
   鉴权状态读不到时顶部提示原因并自动重试。
 -->
 <script setup lang="ts">
@@ -8,6 +8,7 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { mainNav, phoneNav } from '@/router/routes'
 import { useSession, refreshSession } from '@/composables/useSession'
+import { retryDelayMs } from '@/composables/useResource'
 import ShellFooter from '@/views/shell/ShellFooter.vue'
 import { endSentence } from '@/views/shared/sentence'
 import BrandMark from './BrandMark.vue'
@@ -39,6 +40,7 @@ const sessionNote = computed(() => {
   const retry = retryIn.value > 0 ? `${retryIn.value} 秒后重试。` : '正在重试。'
   return `读取登录状态失败：${endSentence(message)}${retry}`
 })
+let attempt = 0
 let timer: ReturnType<typeof setInterval> | undefined
 
 watch(
@@ -46,8 +48,12 @@ watch(
   (e) => {
     if (timer) clearInterval(timer)
     timer = undefined
-    if (!e) return
-    retryIn.value = 10
+    retryIn.value = 0
+    if (!e || e.status === 401) {
+      attempt = 0
+      return
+    }
+    retryIn.value = retryDelayMs(attempt++) / 1000
     timer = setInterval(() => {
       retryIn.value--
       if (retryIn.value <= 0) {
@@ -77,6 +83,7 @@ onScopeDispose(() => timer && clearInterval(timer))
           class="shell__link"
           :class="{ 'router-link-active': item.name === 'more' && moreSection }"
           :aria-label="item.meta?.title"
+          :title="item.meta?.title"
         >
           <component :is="item.meta?.icon" :size="18" aria-hidden="true" />
           <span class="shell__label">{{ item.meta?.title }}</span>
@@ -87,7 +94,7 @@ onScopeDispose(() => timer && clearInterval(timer))
       </div>
     </aside>
     <main class="shell__main">
-      <div v-if="error" class="wf-banner wf-banner--danger shell__banner" role="alert">
+      <div v-if="error && error.status !== 401" class="wf-banner wf-banner--danger shell__banner" role="alert">
         <span>{{ sessionNote }}</span>
         <span class="wf-spacer" />
         <button type="button" class="wf-btn wf-btn--sm" @click="refreshSession()">立即重试</button>
@@ -108,6 +115,7 @@ onScopeDispose(() => timer && clearInterval(timer))
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--wf-space-2);
@@ -173,6 +181,32 @@ onScopeDispose(() => timer && clearInterval(timer))
   margin-bottom: var(--wf-space-4);
 }
 
+@media (min-width: 640px) and (max-width: 1023px) {
+  .shell {
+    grid-template-columns: var(--wf-sidebar-collapsed) minmax(0, 1fr);
+  }
+
+  .shell__side {
+    padding-inline: var(--wf-space-2);
+  }
+
+  .shell__brand,
+  .shell__link {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .shell__link {
+    min-height: var(--wf-touch-min);
+  }
+
+  .shell__label,
+  .shell__brand-text,
+  .shell__footer {
+    display: none;
+  }
+}
+
 @media (max-width: 639px) {
   .shell {
     display: block;
@@ -214,7 +248,7 @@ onScopeDispose(() => timer && clearInterval(timer))
   }
 
   .shell__main {
-    padding: var(--wf-space-3) var(--wf-space-3) var(--wf-space-2);
+    padding-bottom: var(--wf-space-2);
   }
 }
 </style>

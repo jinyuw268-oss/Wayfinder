@@ -147,6 +147,7 @@ function openDialog(p?: TerminalPolicy, pre?: PolicyPrefill) {
 }
 
 function createFor(c: LanClient) {
+  if (clients.stale.value || clients.error.value || clients.loading.value || !clients.data.value?.includes(c)) return
   const who = c.hostname || c.ip
   const note = c.policyId
     ? `已按「${who}」预填。它现在命中「${c.policyName || c.policyId}」。新策略排在末尾。要生效请前移。`
@@ -244,6 +245,7 @@ async function onSubmit(body: TerminalPolicy) {
     <PolicyDialog
       v-if="dialogOpen"
       :policy="editing"
+      :clients="clients"
       :prefill="prefill"
       :saving="save.busy.value"
       :error="dialogError"

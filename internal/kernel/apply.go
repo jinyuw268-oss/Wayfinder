@@ -134,6 +134,7 @@ func (m *Manager) hotReplace(ctx context.Context, cur *runningKernel) (res model
 	if !slices.Contains(caps, model.CapHotReplaceOutbounds) {
 		return model.ApplyResult{}, false
 	}
+	m.invalidateProductRoutes(cur)
 	failed := func(err *model.Error) (model.ApplyResult, bool) {
 		return model.ApplyResult{Mode: model.ApplyHotReplace, Error: err}, true
 	}
@@ -141,6 +142,7 @@ func (m *Manager) hotReplace(ctx context.Context, cur *runningKernel) (res model
 	if err != nil {
 		return failed(err)
 	}
+	proof := m.captureProductRoutes(ctx, doc.Revision)
 	next, files, gerr := m.builder.GenerateWithFiles(ctx, doc, caps, ports.GenerateOptions{})
 	if gerr != nil {
 		return failed(toProcError(gerr, "生成内核配置失败"))
@@ -158,6 +160,9 @@ func (m *Manager) hotReplace(ctx context.Context, cur *runningKernel) (res model
 		m.log.Info("outbound changes cannot be hot-replaced; redeploying", "reason", why)
 		return model.ApplyResult{}, false
 	case len(req.Endpoints) == 0 && len(req.Outbounds) == 0 && len(req.Remove) == 0:
+		if slices.Equal(running, next) {
+			m.publishProductRoutes(ctx, cur, proof)
+		}
 		return model.ApplyResult{Mode: model.ApplyNone, OK: true}, true
 	}
 	view, verr := readConfigView(next)
@@ -179,6 +184,7 @@ func (m *Manager) hotReplace(ctx context.Context, cur *runningKernel) (res model
 	m.mu.Lock()
 	cur.config, cur.view, cur.genCaps = next, view, caps
 	m.mu.Unlock()
+	m.publishProductRoutes(ctx, cur, proof)
 	return model.ApplyResult{Mode: model.ApplyHotReplace, OK: true, Created: out.Created, Replaced: out.Replaced, Removed: out.Removed}, true
 }
 

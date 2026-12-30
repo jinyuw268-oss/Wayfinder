@@ -104,12 +104,52 @@ func newEnv(o pathOpts, hub *ports.Hub) *ports.Env {
 }
 
 func serve(args []string) error {
+	return serveWithStrictSources(args, strictLocalSources{})
+}
+
+func serveWithStrictSources(args []string, sources strictLocalSources) error {
 	fs := newFlags("wayfinder serve")
 	opts := bindPaths(fs)
+	strictGateway := fs.Bool("strict-gateway-preview", false, "启用仅回环可用的网关只读快照")
+	strictChecks := fs.Bool("strict-network-check-local", false, "仅回环；须有可信固定出站")
+	fieldLive := fs.Bool("strict-field-live", false, "启用三方独立本机观察器与受保护终端回执")
+	pairLive := fs.Bool("strict-pair-live", false, "启用本地批准的双出口测量与独立核验")
+	strictProfile := fs.String("strict-network-fixed-profile", "", "trusted local fixed network measurement profile (JSON)")
+	domainConsole := fs.Bool("strict-domain-console", false, "启用 Linux 私有管理终端审核与固定轮次 DNS 观察，须指定本机固定配置")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	hub := ports.NewHub()
+	preview, err := strictGatewayPreviewConfig(*strictGateway, *opts.listen)
+	if err != nil {
+		return err
+	}
+	if *fieldLive || *pairLive {
+		if !*strictChecks || !strictNetworkListenAllowed(*opts.listen) || *strictProfile == "" {
+			return errors.New("受信现场来源必须显式指定回环和固定配置")
+		}
+		release, setupErr := configureStrictLiveSources(&sources, *opts.run, *opts.kernelBin, *strictProfile, *fieldLive, *pairLive)
+		if setupErr != nil {
+			return setupErr
+		}
+		defer release()
+	}
+	hub, err := newStrictServeHub(*strictChecks, *opts.listen, *strictProfile, sources)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var console *strictDomainConsole
+	if *domainConsole {
+		if !*strictChecks || !strictNetworkListenAllowed(*opts.listen) || *strictProfile == "" || sources.domainReview != nil || sources.domainObservation != nil {
+			return errStrictDomainLocalHost
+		}
+		console, err = openStrictDomainConsole(ctx, hub)
+		if err != nil {
+			return err
+		}
+		defer console.close()
+	}
 	env := newEnv(opts, hub)
 	// 模块与 httpserver 直接持有 env.Logger,不经默认 logger:在这里包一层,info 及以上的面板日志
 	// 才会进实时态模块的最近日志(模块未启动时只转发)。子命令不启动模块,没有最近日志可写,不包。
@@ -117,8 +157,6 @@ func serve(args []string) error {
 	slog.SetDefault(env.Logger)
 	ports.Provide[ports.Bus](hub, ports.NewBus())
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	ctx = ports.WithHub(ctx, hub)
 
 	started, err := startModules(ctx, env)
@@ -127,13 +165,17 @@ func serve(args []string) error {
 		return err
 	}
 
+	checks, err := strictNetworkCheckConfig(*strictChecks, *opts.listen, hub)
+	if err != nil {
+		return err
+	}
 	assets, ok := web.Assets()
 	if !ok {
 		env.Logger.Warn("web assets not built; UI paths will answer 503")
 	}
 	srv := &http.Server{
 		Addr:              *opts.listen,
-		Handler:           httpserver.New(httpserver.Config{Hub: hub, Assets: assets, Logger: env.Logger}),
+		Handler:           httpserver.New(httpserver.Config{Hub: hub, Assets: assets, Logger: env.Logger, StrictGatewayPreview: preview, StrictNetworkPreview: checks}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		BaseContext:       httpserver.BaseContext(hub),
@@ -141,6 +183,13 @@ func serve(args []string) error {
 	ln, err := net.Listen("tcp", *opts.listen)
 	if err != nil {
 		return err
+	}
+	if console != nil {
+		if err := console.start(ctx); err != nil {
+			_ = ln.Close()
+			return err
+		}
+		defer console.close()
 	}
 	env.Logger.Info("wayfinder listening", "addr", ln.Addr().String(), "version", buildinfo.Version)
 

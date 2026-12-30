@@ -79,6 +79,9 @@ type DelayParams struct {
 	// Priority 面板的排队优先级;内核有 probe_queue 能力时随测速请求带上,内核按同一档排队。
 	// 为空时不带,由内核按它的缺省档排;内核没有该能力时忽略。
 	Priority model.ProbePriority
+	// ProveFreshProductRoute asks the trusted local kernel to distinguish
+	// a concrete measurement from a joined/cached job. No new probe is requested.
+	ProveFreshProductRoute bool
 }
 
 // DelayResult 一个对象的测速结果。
@@ -87,7 +90,8 @@ type DelayResult struct {
 	DelayMs    int
 	StatusCode int
 	// Error 内核原文(截短),OK 为 false 时有值。
-	Error string
+	Error             string
+	ProductRouteFresh bool
 }
 
 // ClashConnectionMeta 连接元数据(内核原样字段)。

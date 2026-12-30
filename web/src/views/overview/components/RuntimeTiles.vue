@@ -92,7 +92,8 @@ const errors = computed(() => props.snapshot.errors ?? {})
 }
 
 .tile__value {
-  font-size: var(--wf-text-2xl);
+  font-size: var(--wf-text-hero);
+  overflow-wrap: anywhere;
   font-weight: var(--wf-weight-bold);
   line-height: var(--wf-leading-tight);
 }

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_psw_title">切换出口 · 影响预览</string>
+    <string name="wf_psw_second_title">再次确认试用</string>
+    <string name="wf_psw_target">受影响的终端：%1$s</string>
+    <string name="wf_psw_before">当前出口：%1$s</string>
+    <string name="wf_psw_after">候选出口：%1$s</string>
+    <string name="wf_psw_revision">核对版本：%1$d</string>
+    <plurals name="wf_psw_hops">
+        <item quantity="other">必需经过 %1$s 跳</item>
+    </plurals>
+    <string name="wf_psw_missing">未提供</string>
+    <string name="wf_psw_preview">尚未修改。切换期间该终端的连接可能中断。</string>
+    <string name="wf_psw_second_body">开始后仅临时试用，到期未保留将由路由器处理回滚。接下来需要系统身份验证。</string>
+    <string name="wf_psw_preview_time">预览剩余 %1$d 秒</string>
+    <string name="wf_psw_trial_time">确认窗口剩余 %1$d 秒</string>
+    <string name="wf_psw_no_permission">当前会话没有修改权限。</string>
+    <string name="wf_psw_unlabeled">缺少已核对的终端或出口标签，不能继续修改。</string>
+    <string name="wf_psw_in_flight">正在处理，请勿重复操作。</string>
+    <string name="wf_psw_review">我已核对影响</string>
+    <string name="wf_psw_trial_start">验证身份并开始试用</string>
+    <string name="wf_psw_keep">验证身份并保留</string>
+    <string name="wf_psw_rollback">验证身份并回滚</string>
+    <string name="wf_psw_query">查询本次操作回执</string>
+    <string name="wf_psw_protected_block">已核对获批出口。试用期间终端受保护，当前连接已阻断。保留后请重新检查终端。</string>
+    <string name="wf_psw_protected_ready">已核对终端保护与获批出口。保留后请重新检查终端。</string>
+    <string name="wf_psw_needs_read">尚未核实当前终端保护、候选出口与授权，不能保留。查询原回执可重新核对。</string>
+    <string name="wf_psw_rechecking">正在核对原试用回执、终端保护和获批出口…</string>
+    <string name="wf_psw_recheck_original">重新核对试用回执和终端保护</string>
+    <string name="wf_psw_review_pending">上次出口试用尚未核实，请先查询原回执。试用期间不能另选出口。</string>
+    <string name="wf_psw_readonly">当前没有原预览，不能继续旧审批。请查询原回执或在可信本地面板核对。</string>
+    <string name="wf_psw_unverified">没有核实当前试用和授权。请查询原回执或在本地核对。</string>
+    <string name="wf_psw_close">关闭</string>
+    <string name="wf_psw_preview_expired">预览已过期。重新读取当前配置并生成新预览后才能试用。</string>
+    <string name="wf_psw_unknown">未核实操作结果。只能查询本次回执，不要重新提交。</string>
+    <string name="wf_psw_no_trial">收到的回执仍是预览，尚无试用结果。请先核实当前配置。</string>
+    <string name="wf_psw_preparing">路由器正在准备试用，尚无确认结果。</string>
+    <string name="wf_psw_trial">路由器已开启试用，尚未永久保留。请在倒计时结束前选择。</string>
+    <string name="wf_psw_trial_expired">确认期限已过。请查询回执；期限结束不代表已回滚。</string>
+    <string name="wf_psw_committing">路由器正在保留变更，结果尚未确认。</string>
+    <string name="wf_psw_rolling_back">路由器正在回滚，结果尚未确认。</string>
+    <string name="wf_psw_confirmed">路由器回执：已保留。请重新同步终端状态，核对实际配置。</string>
+    <string name="wf_psw_rolled_back">路由器回执：已回滚。请重新同步终端状态，核对实际配置。</string>
+    <string name="wf_psw_needs_local">路由器回执：需要本地处理。不要重新提交，请在路由器本地核对。</string>
+    <string name="wf_psw_expired">路由器回执：操作已过期。请重新同步，核对实际配置。</string>
+    <string name="wf_psw_conflict">路由器回执：配置版本冲突。请重新同步配置，再预览改动。</string>
+</resources>

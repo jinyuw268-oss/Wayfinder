@@ -23,6 +23,7 @@ import (
 	"wayfinder/internal/kconfig"
 	"wayfinder/internal/model"
 	"wayfinder/internal/ports"
+	"wayfinder/internal/remote/directnet"
 	"wayfinder/internal/routing"
 	"wayfinder/internal/settings"
 )
@@ -50,8 +51,9 @@ type directAnswerOptions struct {
 
 // routing 的共享约定,做成变量供单元测试替换。
 var (
-	entrySets = routing.EntrySets
-	inRuleSet = routing.InRuleSet
+	entrySets       = routing.EntrySets
+	inRuleSet       = routing.InRuleSet
+	activeOwnerUIDs = directnet.ActiveUIDs
 )
 
 func init() {
@@ -278,6 +280,11 @@ func tunOptions(ctx context.Context, in *kconfig.Input, tp settings.TProxy, auto
 		StrictRoute:   tp.Tun.StrictRoute,
 		Stack:         tp.Tun.Stack,
 		UDPTimeout:    option.UDPTimeoutCompat(time.Duration(tp.Tun.UDPTimeoutSec) * time.Second),
+	}
+	// Older auto_redirect builds encode pairs as intervals, so only issue
+	// this exception to an exact-match kernel. Plain TUN uses uidrange.
+	if !autoRedirect || in.Has(model.CapExactUID) {
+		o.ExcludeUID = activeOwnerUIDs()
 	}
 	if !autoRedirect {
 		return o, nil

@@ -5,6 +5,7 @@ import WfDialog from '@/components/WfDialog.vue'
 import type { MemberRef, RoutingEntry, RuleSetInfo } from '@/api'
 import type { Resource } from '@/composables/useResource'
 import {
+  NameField,
   LinesInput,
   MemberRefPicker,
   refKey,
@@ -143,20 +144,7 @@ function submit() {
   >
     <form :id="formId" class="entry-form" novalidate @submit.prevent="submit">
       <div class="wf-grid">
-        <div class="wf-field">
-          <label :for="nameId" class="wf-field__label">名称</label>
-          <input
-            :id="nameId"
-            v-model="form.name"
-            type="text"
-            class="wf-input"
-            autocomplete="off"
-            autofocus
-            :aria-invalid="nameError ? 'true' : undefined"
-            :aria-describedby="nameError ? `${nameId}-error` : undefined"
-          />
-          <p v-if="nameError" :id="`${nameId}-error`" class="wf-field__error">{{ nameError }}</p>
-        </div>
+        <NameField :id="nameId" v-model="form.name" :error="nameError" autofocus />
         <MemberRefPicker
           v-model="form.exit"
           label="出口"

@@ -1,0 +1,93 @@
+package org.wayfinder.remote.p0.ui.v1
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecureTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.Instant
+import org.wayfinder.remote.p0.CredentialStageIssue
+import org.wayfinder.remote.p0.R
+import org.wayfinder.remote.p0.stageCurrent
+import org.wayfinder.remote.p0.stageReferenceLabel
+
+internal val CredentialStageIssue.messageId: Int
+    get() = when (this) {
+        CredentialStageIssue.UNSUPPORTED -> R.string.wf_stage_unsupported
+        CredentialStageIssue.UNVERIFIED -> R.string.wf_stage_unverified
+        CredentialStageIssue.EXPIRED -> R.string.wf_stage_expired
+        CredentialStageIssue.DENIED -> R.string.wf_stage_denied
+        CredentialStageIssue.CANCELLED -> R.string.wf_stage_cancelled
+        CredentialStageIssue.INVALID_TOKEN -> R.string.wf_stage_invalid_token
+        CredentialStageIssue.CHANGED -> R.string.wf_stage_changed
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun WfWriteOnlyField(
+    input: TextFieldState, enabled: Boolean, invalid: Boolean,
+    @StringRes title: Int = R.string.wf_stage_input, maxLength: Int = 1024,
+    @StringRes errorText: Int = R.string.wf_stage_invalid_token,
+    focus: FocusRequester? = null,
+) {
+    val label = stringResource(title)
+    val errorLabel = if (invalid) stringResource(errorText) else null
+    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+    SecureTextField(
+        state = input,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = WfV1Size.minTap)
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .semantics {
+                contentDescription = label
+                if (errorLabel != null) error(errorLabel)
+            },
+        textObfuscationMode = TextObfuscationMode.Hidden,
+        inputTransformation = InputTransformation.maxLength(maxLength),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        isError = invalid,
+    )
+    if (errorLabel != null) Text(
+        errorLabel,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.error,
+    )
+}
+
+@Composable
+internal fun WfStagedReference(reference: String, until: Instant?, now: Instant) {
+    if (until == null || !stageCurrent(until, now)) {
+        Text(
+            stringResource(if (until == null) R.string.wf_stage_unknown else R.string.wf_stage_invalid),
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error,
+        )
+        return
+    }
+    val hidden = stringResource(R.string.wf_stage_hidden)
+    Text(
+        stringResource(R.string.wf_stage_reference, stageReferenceLabel(reference)),
+        modifier = Modifier.clearAndSetSemantics { contentDescription = hidden },
+    )
+    Text(stringResource(R.string.wf_stage_expiry, wfIsolated(wfSampleAt(until))))
+    WfV1Remaining(until, now = now, secondsText = R.string.wf_stage_seconds)
+}

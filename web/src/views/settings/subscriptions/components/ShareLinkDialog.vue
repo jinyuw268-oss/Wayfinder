@@ -7,6 +7,7 @@ import ErrorState from '@/components/ErrorState.vue'
 import LoadingState from '@/components/LoadingState.vue'
 import WfDialog from '@/components/WfDialog.vue'
 import {
+  NameField,
   SegmentedRadio,
   SwitchRow,
   describeError,
@@ -158,17 +159,7 @@ async function onSubmit() {
     <form :id="`${uid}-form`" class="share-form" novalidate @submit.prevent="onSubmit">
       <p v-if="dirty" class="share-form__dirty wf-secondary" role="status">有未保存的修改</p>
 
-      <div class="wf-field">
-        <label :for="`${uid}-name`" class="wf-field__label">名称</label>
-        <input
-          :id="`${uid}-name`"
-          v-model="form.name"
-          class="wf-input"
-          autocomplete="off"
-          :aria-invalid="shown.name ? 'true' : undefined"
-        />
-        <p v-if="shown.name" class="wf-field__error">{{ shown.name }}</p>
-      </div>
+      <NameField :id="`${uid}-name`" v-model="form.name" :error="shown.name" />
 
       <SwitchRow v-model="form.enabled" title="启用" description="停用后暂时取不到内容。重新启用即恢复。" />
 

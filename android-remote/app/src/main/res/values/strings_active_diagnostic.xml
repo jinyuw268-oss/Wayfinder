@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_active_diagnostic_title">单次主动实测</string>
+    <string name="wf_active_diagnostic_node">当前节点：%1$s</string>
+    <string name="wf_active_diagnostic_current_node">当前节点：上方详情所示节点</string>
+    <string name="wf_active_diagnostic_ready">详情中的已有读数是被动记录。点击后仅测量当前已授权节点一次。</string>
+    <string name="wf_active_diagnostic_waiting">等待本次诊断结果。</string>
+    <string name="wf_active_diagnostic_cancelled">已停止等待，无法确认远端是否已停止。</string>
+    <string name="wf_active_diagnostic_timeout">等待超时，没有确认结果。</string>
+    <string name="wf_active_diagnostic_expired">上次主动实测已过期，不再显示延迟。</string>
+    <string name="wf_active_diagnostic_rejected">未能核实授权或回执。请重新同步，再进入该节点。</string>
+    <string name="wf_active_diagnostic_failed">未取得有效诊断结果。请稍后重试。</string>
+    <string name="wf_active_diagnostic_result">最近一次主动实测 %1$s ms\n采样时间 %2$s（%3$s）</string>
+    <string name="wf_active_diagnostic_cancel">停止等待</string>
+    <string name="wf_active_diagnostic_start">开始诊断</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_v1_list_read_unavailable">当前连接未提供此页读取</string>
+    <string name="wf_v1_list_read_unavailable_explain">此页暂不能重新同步。请在可信本地面板核对授权和服务设置。</string>
+</resources>

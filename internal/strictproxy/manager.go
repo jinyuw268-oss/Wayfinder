@@ -13,13 +13,56 @@ import (
 	"wayfinder/internal/model"
 	"wayfinder/internal/ports"
 	"wayfinder/internal/settings"
+	"wayfinder/internal/strictchecks"
+	"wayfinder/internal/strictpolicy/domainpolicy"
 )
 
+// trialBlock ties a read-only block observation to a live, isolated trial.
+// A persisted hold by itself cannot recreate this evidence after restart.
+type trialBlock struct {
+	id       string
+	device   model.StrictDevice
+	revision int64
+	probe    instance
+}
+
 type observed struct {
-	session instance
-	config  [sha256.Size]byte
-	view    model.StrictDeviceStatus
-	lease   time.Time
+	trialBlock      *trialBlock
+	failedHop       *hopFailure
+	pairEvents      []model.StrictPairEvent
+	pair            *PairController
+	session         instance
+	config          [sha256.Size]byte
+	view            model.StrictDeviceStatus
+	lease           time.Time
+	fieldGeneration uint64
+	revocation      leaseRevocation
+	domain          domainRuntimeState
+	// A product receipt is not a firewall authorization after restart or a
+	// partial activation. Only this exact checked live instance may renew.
+	productReceipt string
+}
+
+// leaseRevocation remembers the last withdrawn grant so a check bound to it
+// can say why it is no longer current. current holds until a newer grant.
+type leaseRevocation struct {
+	through uint64
+	cause   error
+	current bool
+}
+
+// revokeFieldGrant ends the current grant after its lease was withdrawn.
+// Generations are never reused, so every grant up to this one stays ended.
+func (v *observed) revokeFieldGrant(cause error) {
+	if v.fieldGeneration != 0 {
+		v.revocation = leaseRevocation{through: v.fieldGeneration, cause: cause, current: true}
+		v.fieldGeneration = 0
+	}
+}
+
+func (v *observed) hasLiveProductLease(receipt string, now time.Time) bool {
+	return v != nil && receipt != "" && v.productReceipt == receipt &&
+		v.session != nil && v.session.Alive() && now.Before(v.lease)
 }
 
 type snapshot struct {
@@ -33,17 +76,27 @@ type cachedIP struct {
 }
 
 type manager struct {
-	store   settings.Store
-	nodes   ports.NodeSource
-	backend backend
-	path    string
-	now     func() time.Time
-	resolve resolveHost
+	pairReview         *PairReview
+	pairReturn         PairLocalReturnControl
+	store              settings.Store
+	nodes              ports.NodeSource
+	backend            backend
+	path               string
+	now                func() time.Time
+	resolve            resolveHost
+	domainSource       domainActivationSource
+	domainValidate     domainKernelValidator
+	domainWitness      domainWitnessReader
+	domainSerial       uint64
+	domainReservations map[string]domainpolicy.ActivationKey
 
-	mu      sync.Mutex // all configuration changes and reconciliation epochs
-	entries map[string]*observed
-	view    atomic.Pointer[snapshot]
-	kick    chan struct{}
+	checkReads  chan struct{} // serialize short snapshot pins, never network I/O
+	mu          sync.Mutex    // all configuration changes and reconciliation epochs
+	entries     map[string]*observed
+	fieldMu     sync.Mutex // serializes only cross-device field grant generations
+	fieldSerial uint64
+	view        atomic.Pointer[snapshot]
+	kick        chan struct{}
 
 	dnsMu    sync.Mutex
 	resolved map[string]cachedIP
@@ -51,7 +104,7 @@ type manager struct {
 
 func newManager(store settings.Store, nodes ports.NodeSource, b backend, guard string) *manager {
 	m := &manager{store: store, nodes: nodes, backend: b, path: guard, now: time.Now,
-		entries: map[string]*observed{}, kick: make(chan struct{}, 1), resolved: map[string]cachedIP{}}
+		entries: map[string]*observed{}, checkReads: make(chan struct{}, 1), kick: make(chan struct{}, 1), resolved: map[string]cachedIP{}}
 	m.resolve = m.resolveCached
 	return m
 }
@@ -116,11 +169,24 @@ func (m *manager) list() model.StrictDeviceList {
 		return model.StrictDeviceList{Supported: m.backend.Supported(), Message: "正在核对独立保护服务", Devices: []model.StrictDeviceStatus{}}
 	}
 	out := s.view
+	out.PairReview = m.pairReview != nil
 	out.Devices = slices.Clone(s.view.Devices)
 	for i := range out.Devices {
 		p := &out.Devices[i]
 		if p.State == model.StrictReady && !m.now().Before(s.ends[p.Device.ID]) {
 			p.State, p.Message, p.ExitIP = model.StrictBlocked, "健康放行已到期，保持阻断", ""
+			p.DomainStats = nil
+			if p.Failover != nil {
+				v := *p.Failover
+				v.Before, v.After, v.Retest = v.Active, "", ""
+				v.Active = ""
+				v.Blocked = true
+				v.Reason = "lease-expired"
+				v.BlockedMillis = blockedDuration(m.now(), s.ends[p.Device.ID]).Milliseconds()
+				p.ExitName = ""
+				p.LastCheck = nil
+				p.Failover = &v
+			}
 		}
 	}
 	return out
@@ -168,7 +234,32 @@ func reconcileIDs(config []model.StrictDevice, saved []identity) ([]identity, er
 	return out, nil
 }
 
+// Preflight only known device IDs and never hold the manager mutex across
+// persistent fence work. The following reconciliation reloads settings;
+// any new identity that missed preflight is blocked, not presumed absent.
+func (m *manager) primeDomainDevices(ctx context.Context) {
+	m.mu.Lock()
+	owner, ok := m.domainSource.(*domainOwner)
+	m.mu.Unlock()
+	if !ok || owner == nil || owner.fence == nil || m.store == nil {
+		return
+	}
+	bounded, cancel := context.WithTimeout(ctx, 750*time.Millisecond)
+	defer cancel()
+	doc, err := m.store.Load(bounded)
+	if err != nil || doc == nil {
+		return
+	}
+	for _, d := range doc.StrictDevices {
+		if bounded.Err() != nil {
+			break
+		}
+		_ = owner.primeDomainDevice(bounded, d.ID)
+	}
+}
+
 func (m *manager) reconcile(ctx context.Context) {
+	m.primeDomainDevices(ctx)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := &snapshot{view: model.StrictDeviceList{Supported: m.backend.Supported(), Devices: []model.StrictDeviceStatus{}},
@@ -224,21 +315,44 @@ func (m *manager) reconcile(ctx context.Context) {
 			m.entries[d.ID] = v
 		}
 		guard := s.view.GuardHealthy
-		authorized := slices.Contains(items, identityOf(d))
+		authorized := slices.ContainsFunc(items, func(i identity) bool { return i.allows(d, v, m.now()) })
 		wg.Go(func() { m.step(ctx, doc, d, nodes, nodesErr, guard, authorized, v) })
 	}
+	// Retire unconfigured instances while keeping the exact domain fence.
+	// Re-adding the same ID must not make an unacknowledged revoke disappear.
+	var retiring []string
 	for id, v := range m.entries {
 		if !configured[id] {
-			delete(m.entries, id)
+			if m.pairReview != nil {
+				m.pairReview.retire(id)
+			}
+			retiring = append(retiring, id)
 			wg.Go(func() { v.stop(ctx) })
 		}
 	}
 	wg.Wait()
+	for _, id := range retiring {
+		if v := m.entries[id]; !v.domain.required && !v.domain.uncertain && !v.domain.fenceUnknown {
+			delete(m.entries, id)
+		}
+	}
 	seen := map[string]bool{}
 	for _, d := range doc.StrictDevices {
 		if !seen[d.ID] {
 			seen[d.ID] = true
 			v := m.entries[d.ID]
+			// Paused terminals have no egress health sample. Report only the
+			// verified time of the independent block, never a successful exit.
+			if d.Paused && s.view.GuardHealthy && ctx.Err() == nil && m.pausedGuardObserved(doc, d, items, v) {
+				at := m.now().UTC()
+				v.view.LastCheck = &at
+			}
+			if v.trialBlock != nil && s.view.GuardHealthy && ctx.Err() == nil {
+				m.observeTrialBlock(doc, d, items, v)
+			}
+			if v.failedHop != nil {
+				v.failedHop.published = s
+			}
 			s.view.Devices = append(s.view.Devices, v.view)
 			s.ends[d.ID] = v.lease
 		}
@@ -248,6 +362,66 @@ func (m *manager) reconcile(ctx context.Context) {
 			s.view.Devices = append(s.view.Devices, orphanStatus(p, s.view.GuardHealthy))
 		}
 	}
+}
+
+// A maintenance trial cannot replace a managed or uncertain domain policy
+// with a bare kernel, even when the terminal itself is currently paused.
+// Caller holds m.mu. The owner check reads only its already primed state.
+func (m *manager) unmanagedPath(d model.StrictDevice, revision int64) bool {
+	if v := m.entries[d.ID]; v != nil && (v.domain.required || v.domain.uncertain || v.domain.fenceUnknown || v.domain.receipt.Installed) {
+		return false
+	}
+	if m.domainSource == nil {
+		return true
+	}
+	o, ok := m.domainSource.(*domainOwner)
+	if !ok || o == nil || revision < 1 {
+		return false
+	}
+	node := string(d.Exit.Kind) + ":" + d.Exit.ID
+	_, required, _ := o.DomainSelectedKey(d.ID, node, uint64(revision))
+	return !required && o.domainLegacyCurrent(d.ID, node, uint64(revision))
+}
+
+func (m *manager) pausedGuardObserved(doc *settings.Document, d model.StrictDevice, items []identity, v *observed) bool {
+	if v == nil || v.view.Device != d || v.view.State != model.StrictPaused || !v.view.ResidentGuard ||
+		v.session != nil || v.pair != nil || !v.lease.IsZero() || v.productReceipt != "" ||
+		!idPattern.MatchString(d.ID) || conflict(d, doc.StrictDevices) || !m.unmanagedPath(d, doc.Revision) {
+		return false
+	}
+	if normalized, err := normalize(d.StrictDeviceInput); err != nil || normalized != d.StrictDeviceInput {
+		return false
+	}
+	want := identityOf(d)
+	return slices.ContainsFunc(items, func(item identity) bool {
+		return item == want || item.sameDevice(want) && item.MaintenanceHold != "" && item.validSeal()
+	})
+}
+
+// Called with m.mu held only after GuardPresent checked this exact list.
+// LastCheck dates the independent block, never a successful egress check.
+func (m *manager) observeTrialBlock(doc *settings.Document, d model.StrictDevice, items []identity, v *observed) bool {
+	h := v.trialBlock
+	if h == nil || h.device != d || h.revision != doc.Revision || h.probe == nil || !h.probe.Alive() ||
+		d.Paused || d.Failover != (model.StrictPairPlan{}) || !d.UpstreamConfirmed ||
+		v.session != nil || v.pair != nil || !v.lease.IsZero() || v.productReceipt != "" ||
+		!idPattern.MatchString(d.ID) || conflict(d, doc.StrictDevices) || !m.unmanagedPath(d, doc.Revision) {
+		return false
+	}
+	if normalized, err := normalize(d.StrictDeviceInput); err != nil || normalized != d.StrictDeviceInput {
+		return false
+	}
+	want := identityOf(d)
+	if !slices.ContainsFunc(items, func(item identity) bool {
+		return item.sameDevice(want) && item.MaintenanceHold == h.id && h.id != "" && item.validSeal()
+	}) {
+		return false
+	}
+	at := m.now().UTC()
+	v.view = emptyStatus(d, true)
+	v.view.LastCheck = &at
+	v.view.Message = "正在核对候选出口。终端保持阻断。"
+	return true
 }
 
 func orphanStatus(p identity, guard bool) model.StrictDeviceStatus {
@@ -260,21 +434,34 @@ func orphanStatus(p identity, guard bool) model.StrictDeviceStatus {
 }
 
 func (v *observed) stop(ctx context.Context) {
-	if v.session != nil {
+	v.failedHop = nil
+	if v.pair != nil && v.domain.required {
+		_ = v.retireManagedDomainPair(ctx)
+	} else if v.pair != nil {
+		v.pair.Close(ctx)
+		v.pair = nil
+	}
+	if v.session != nil && v.domain.required {
+		_ = v.retireManagedDomain(ctx)
+	} else if v.session != nil {
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		v.session.Close(c)
 		cancel()
 	}
 	v.session, v.lease = nil, time.Time{}
+	v.productReceipt = ""
 	v.config = [sha256.Size]byte{}
 }
 
 func (m *manager) step(ctx context.Context, doc *settings.Document, d model.StrictDevice, nodes []ports.NodeDefinition,
 	nodesErr error, guard, authorized bool, v *observed) {
 	p := emptyStatus(d, guard)
-	if v.view.Device.Exit == d.Exit && v.view.Device.KeyCheck == d.KeyCheck && !d.Paused {
-		p.ExitIP, p.LastCheck = v.view.ExitIP, v.view.LastCheck
+	if m.pairReview != nil {
+		if a, e := m.pairReview.CurrentPairApproval(ctx, d.ID); e == nil && (a.device != d || !authorized || !guard || nodesErr != nil) {
+			m.pairReview.retire(d.ID)
+		}
 	}
+	v.failedHop = nil
 	defer func() { v.view = p }()
 	cfg, err := normalize(d.StrictDeviceInput)
 	switch {
@@ -302,17 +489,63 @@ func (m *manager) step(ctx context.Context, doc *settings.Document, d model.Stri
 		p.Message = "当前节点清单不可读取；保持阻断"
 		return
 	}
+	// A manual observation belongs to the same healthy, live instance.
+	// A stopped instance must not seed the next one's reported exit.
+	if d.Failover == (model.StrictPairPlan{}) && v.view.Device == d && v.view.State == model.StrictReady &&
+		v.session != nil && m.now().Before(v.lease) {
+		p.ExitIP, p.LastCheck = v.view.ExitIP, v.view.LastCheck
+	}
+	if m.stepDomainAdmission(ctx, doc, d, nodes, v, &p) {
+		return
+	}
+	legacyCurrent := func() bool {
+		owner, ok := m.domainSource.(*domainOwner)
+		if !ok {
+			return true // preserve the original, owner-free backend
+		}
+		if owner.domainLegacyCurrent(d.ID, string(d.Exit.Kind)+":"+d.Exit.ID, uint64(doc.Revision)) {
+			return true
+		}
+		v.domain.required = true
+		_ = v.retireManagedDomainPair(ctx)
+		_ = v.retireManagedDomain(ctx)
+		p.ExitIP, p.LastCheck, p.Online = "", nil, false
+		p.Message = "当前设备域名规则状态已变化；停止普通通路"
+		return false
+	}
+	if d.Failover != (model.StrictPairPlan{}) {
+		if legacyCurrent() {
+			m.stepPair(ctx, d, nodes, v, &p)
+		}
+		return
+	}
+	if v.pair != nil {
+		v.stop(ctx)
+	}
 	k, err := buildConfig(ctx, doc, d, nodes, m.resolve)
 	if err != nil {
+		maintenance := v.productReceipt != ""
 		v.stop(ctx)
-		p.Message, p.ExitIP = err.Error(), ""
+		p.Message, p.ExitIP, p.LastCheck = err.Error(), "", nil
+		if !maintenance {
+			m.recordFailedHop(ctx, doc, v, &p, err)
+		}
 		return
 	}
 	p.ExitName = k.exitName
 	sum := sha256.Sum256(k.json)
+	if v.productReceipt != "" && (sum != v.config || !v.hasLiveProductLease(v.productReceipt, m.now())) {
+		v.stop(ctx)
+		p.ExitIP, p.LastCheck = "", nil
+		p.Message = "verified maintenance lease lost; trusted local review required"
+		return
+	}
 	if v.session != nil && (!v.session.Alive() || sum != v.config) {
 		v.stop(ctx)
 		p.ExitIP, p.LastCheck = "", nil
+	}
+	if !legacyCurrent() {
+		return
 	}
 	if v.session == nil {
 		v.session, err = m.backend.Start(ctx, d, k)
@@ -325,20 +558,43 @@ func (m *manager) step(ctx context.Context, doc *settings.Document, d model.Stri
 	_, err = v.session.Check(ctx, false)
 	at := m.now().UTC()
 	p.LastCheck, p.Online = &at, v.session.Online(ctx)
+	if v.productReceipt != "" && (err != nil || !v.hasLiveProductLease(v.productReceipt, m.now())) {
+		if err != nil {
+			v.revokeFieldGrant(strictchecks.ErrLeaseRevoked)
+		} else {
+			v.revokeFieldGrant(strictchecks.ErrLeaseUnconfirmed)
+		}
+		v.stop(ctx)
+		p.ExitIP = ""
+		p.Message = "maintenance lease could not be reverified; trusted local review required"
+		return
+	}
 	if err != nil {
 		p.Message, p.ExitIP = err.Error(), ""
+		v.revokeFieldGrant(strictchecks.ErrLeaseRevoked)
 		if err := v.session.Lease(ctx, false); err != nil {
 			v.stop(ctx)
 		}
 		v.lease = time.Time{}
 		return
 	}
-	if err = v.session.Lease(ctx, true); err != nil {
+	if !legacyCurrent() {
+		return
+	}
+	continuous, err := refreshSingleLease(ctx, v, at.Add(leaseSeconds*time.Second))
+	if err != nil {
 		p.Message, p.ExitIP = err.Error(), ""
+		v.revokeFieldGrant(strictchecks.ErrLeaseUnconfirmed)
 		v.stop(ctx)
 		return
 	}
+	if !legacyCurrent() {
+		return
+	}
 	v.lease = at.Add(leaseSeconds * time.Second)
+	if !continuous || v.fieldGeneration == 0 {
+		m.recordFieldGrant(v)
+	}
 	p.State, p.Message = model.StrictReady, "本地防火墙与指定出口已通过检查；爱快侧为手动确认"
 }
 
@@ -427,6 +683,9 @@ func (m *manager) update(ctx context.Context, id string, patch model.StrictDevic
 		return model.StrictDeviceStatus{}, notFound()
 	}
 	d := doc.StrictDevices[i]
+	if d.Failover != (PairSpec{}) && patch.Exit != d.Exit {
+		return model.StrictDeviceStatus{}, bad("exit", "请先经本机确认退出主备，再修改普通出口")
+	}
 	d.Name, d.Exit, d.KeyCheck, d.UpstreamConfirmed = patch.Name, patch.Exit, patch.KeyCheck, patch.UpstreamConfirmed
 	d.StrictDeviceInput, err = normalize(d.StrictDeviceInput)
 	if err != nil {
@@ -449,12 +708,25 @@ func (m *manager) invalidate(id string) {
 		row := &next.view.Devices[i]
 		if row.Device.ID == id {
 			row.State, row.Message, row.ExitIP = model.StrictBlocked, "操作期间暂不放行", ""
+			row.DomainStats = nil
+			row.LastCheck = nil
+			if row.Device.Failover != (model.StrictPairPlan{}) {
+				row.ExitName = ""
+				row.Failover = &model.StrictPairStatus{Blocked: true, Reason: "operation-in-progress"}
+			}
 		}
 	}
 	m.view.Store(next)
 }
 
 func (m *manager) saveChange(ctx context.Context, d model.StrictDevice) (model.StrictDeviceStatus, error) {
+	return m.saveCheckedChange(ctx, d, nil)
+}
+
+func (m *manager) saveCheckedChange(ctx context.Context, d model.StrictDevice, expected *model.StrictDevice) (model.StrictDeviceStatus, error) {
+	if m.pairReview != nil {
+		m.pairReview.retire(d.ID)
+	}
 	if v := m.entries[d.ID]; v != nil {
 		v.stop(ctx)
 	}
@@ -471,8 +743,17 @@ func (m *manager) saveChange(ctx context.Context, d model.StrictDevice) (model.S
 	if err != nil {
 		return model.StrictDeviceStatus{}, softError(err)
 	}
+	if expected != nil {
+		i := findDevice(doc.StrictDevices, d.ID)
+		if i < 0 || doc.StrictDevices[i] != *expected {
+			return model.StrictDeviceStatus{}, errPair
+		}
+	}
 	for i := range items {
 		if items[i].ID == d.ID {
+			if items[i].MaintenanceHold != "" {
+				return model.StrictDeviceStatus{}, model.NewError(model.CodeConflict, "active remote maintenance hold requires trusted local review")
+			}
 			items[i] = identityOf(d)
 		}
 	}
@@ -484,6 +765,9 @@ func (m *manager) saveChange(ctx context.Context, d model.StrictDevice) (model.S
 		i := findDevice(doc.StrictDevices, d.ID)
 		if i < 0 {
 			return notFound()
+		}
+		if expected != nil && doc.StrictDevices[i] != *expected {
+			return errPair
 		}
 		doc.StrictDevices[i] = d
 		return nil
@@ -498,6 +782,13 @@ func (m *manager) saveChange(ctx context.Context, d model.StrictDevice) (model.S
 func (m *manager) action(ctx context.Context, id string, req model.StrictActionRequest) (model.StrictDeviceStatus, error) {
 	if err := m.require(); err != nil {
 		return model.StrictDeviceStatus{}, err
+	}
+	switch req.Action {
+	case model.StrictPairReview, model.StrictPairWithdraw, model.StrictPairLeave, model.StrictPairReturn:
+		return m.reviewPairAction(ctx, id, req)
+	}
+	if req.Pair != nil || req.Generation != 0 {
+		return model.StrictDeviceStatus{}, bad("action", "普通操作不接受主备配置")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -540,6 +831,9 @@ func (m *manager) release(ctx context.Context, id, confirmation string, doc *set
 		return model.StrictDeviceStatus{}, softError(err)
 	}
 	j := slices.IndexFunc(items, func(p identity) bool { return p.ID == id })
+	if j >= 0 && items[j].MaintenanceHold != "" {
+		return model.StrictDeviceStatus{}, model.NewError(model.CodeConflict, "active remote maintenance hold requires trusted local review")
+	}
 	i := findDevice(doc.StrictDevices, id)
 	if j < 0 && i < 0 {
 		return model.StrictDeviceStatus{}, notFound()
@@ -553,7 +847,16 @@ func (m *manager) release(ctx context.Context, id, confirmation string, doc *set
 	if confirmation != d.MAC || j >= 0 && !items[j].sameDevice(identityOf(d)) {
 		return model.StrictDeviceStatus{}, bad("confirm", "请逐字输入设备当前登记的 MAC 地址来解除保护")
 	}
+	if m.pairReview != nil {
+		m.pairReview.retire(id)
+	}
 	if v := m.entries[id]; v != nil {
+		if v.domain.required || v.domain.uncertain {
+			v.stop(ctx)
+			m.invalidate(id)
+			m.trigger()
+			return model.StrictDeviceStatus{}, softError(errors.New("域名规则保护尚未安全停用；保持本地阻断"))
+		}
 		v.stop(ctx)
 	}
 	m.invalidate(id)

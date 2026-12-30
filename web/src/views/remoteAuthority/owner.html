@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>寻路 · 远程管理</title>
+    <link rel="stylesheet" href="/owner.css" />
+    <script defer src="/owner.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span>寻路 · 本机管理</span>
+        <h1>远程管理</h1>
+        <p>先核对本地 HTTPS 证书。请勿把本页或管理端口发布到公网。</p>
+      </header>
+      <section>
+        <h2>首次启用</h2>
+        <ol>
+          <li>使用已设置的面板密码登录。管理请求须重新输入密码。退出和本页操作除外。</li>
+          <li>
+            运行分层自检。核对面板、内核、时间和可用空间。检查路由器指纹和管理域名。 核对 Access
+            颁发方和受众。连接器只应指向加密会话端口。
+          </li>
+          <li>
+            点击“版本与联网检查”。核对已安装的连接器版本。
+            路由器会向颁发方请求公开验证密钥。此检查不会登录手机或发送面板密码。
+          </li>
+          <li>先确认保护和默认拒绝策略。再解除冻结并启用本次服务。重启后需重新启用。</li>
+        </ol>
+        <div class="checks" aria-labelledby="checks-title">
+          <h3 id="checks-title">本页最近核对</h3>
+          <dl id="setup-checks"></dl>
+          <p>各项仅显示本页最近一次结果。外网访问需另用手机核对。</p>
+        </div>
+        <label
+          >当前面板密码<input
+            id="password"
+            type="password"
+            autocomplete="off"
+            maxlength="1024"
+            aria-describedby="password-hint"
+        /></label>
+        <p id="password-hint">在密码框按回车仅登录。其他操作请移至对应按钮。</p>
+        <div class="actions">
+          <button data-action="login" aria-keyshortcuts="Enter">登录</button
+          ><button data-action="diagnostics">分层自检</button><button data-action="preflight">版本与联网检查</button
+          ><button data-action="status">状态与操作记录</button><button data-action="denials">拒绝记录</button
+          ><button data-action="thaw">解除冻结</button><button data-action="arm">启用本次服务</button
+          ><button data-action="freeze" class="danger">冻结全部会话</button><button data-action="logout">退出</button>
+        </div>
+        <p>冻结会清退所有手机会话。未使用的邀请将作废，异地恢复暂停。解冻后须重新启用。已撤销的手机不会复权。</p>
+      </section>
+      <section>
+        <h2>手机和权限</h2>
+        <p>
+          新手机初始为查看者。授权仅限所列对象。扫码或手动输入邀请后再登录。请先点“待确认”。核对别名、完整指纹、确认码和范围。确认无误后再批准。设置写入角色会替换原有维护范围。
+        </p>
+        <label>授权对象，用英文逗号分隔<input id="scope" value="catalog" /></label>
+        <label
+          >手机公钥指纹<input id="device" autocomplete="off" spellcheck="false" aria-describedby="device-hint"
+        /></label>
+        <p id="device-hint">
+          先查看“待确认”或“已绑定手机”。核对全部 64 位。请连续填写，不加空格。撤销会终止目标手机的访问。
+        </p>
+        <label>待配对引用或重置前的路由器指纹<input id="reference" autocomplete="off" spellcheck="false" /></label>
+        <label>确认码或恢复材料<input type="password" id="code" autocomplete="off" /></label>
+        <label>目标终端或节点的批准标识<input id="target" /></label>
+        <label
+          >维护范围，每项填写操作名和对象标识，逗号分隔<input
+            id="operations"
+            placeholder="strict.check phone1,proxy.select group1"
+            autocomplete="off"
+        /></label>
+        <fieldset>
+          <legend>其他授权范围</legend>
+          <p>
+            下列项目会和维护范围一起保存，替换该手机原有权限。请填写链和全部直接关联终端的授权标识，用英文逗号分隔。无需填写跳点。编辑链的管理员还需获准读取候选跳点。
+          </p>
+          <label>测试链（维护者）<input id="chain-test" placeholder="chain1,phone1" autocomplete="off" /></label>
+          <label>编辑链（授权管理员）<input id="chain-edit" placeholder="chain1,phone1" autocomplete="off" /></label>
+          <label><input type="checkbox" id="allow-revoke" autocomplete="off" /> 同账号挂失（授权管理员）</label>
+          <label
+            ><input type="checkbox" id="allow-invite" autocomplete="off" />
+            签发换机邀请（授权管理员，需先配置换机并勾选同账号挂失）</label
+          >
+        </fieldset>
+        <button class="danger" data-action="grantOperations">按清单替换维护权限</button>
+        <div class="actions">
+          <button data-action="devices">已绑定手机</button><button data-action="invite">生成一次性邀请</button
+          ><button data-action="pending">待确认</button><button data-action="confirm">确认配对</button
+          ><button data-action="cancel">取消邀请</button><button data-action="grantStrict">批准指定出口</button
+          ><button data-action="grantReplacement">允许旧机换机</button
+          ><button data-action="withdrawReplacement">取消换机许可</button
+          ><button data-action="grantDiagnostic">允许固定诊断</button
+          ><button data-action="withdrawDiagnostic">撤销诊断</button
+          ><button data-action="grantDeviceAdmin">授权同账号挂失</button
+          ><button data-action="withdrawMaintenance">恢复为查看者</button
+          ><button class="danger" data-action="revoke">撤销手机</button>
+        </div>
+      </section>
+      <section>
+        <h2>独立恢复</h2>
+        <p>
+          请填写获授权查看者的完整手机指纹。仅可使用已批准范围。轮换会立即作废原恢复码。新码只显示一次。请离线保存并确认。重置会作废全部手机、邀请和恢复码。证书也会更换。请在本机更新
+          pin 并重启。
+        </p>
+        <label>独立恢复使用的 Access 签发方<input id="issuer" /></label>
+        <label>经核对的 Access 主体<input id="subject" autocomplete="off" /></label>
+        <div class="actions">
+          <button data-action="recoveryStatus">查看恢复状态</button
+          ><button data-action="rotateRecovery" class="danger">轮换恢复材料</button
+          ><button data-action="confirmRecoverySaved">确认已保存</button
+          ><button data-action="disableRecovery" class="danger">关闭恢复</button
+          ><button data-action="reset" class="danger">重置信任与身份</button>
+        </div>
+      </section>
+      <section>
+        <h2>支持报告</h2>
+        <p>报告仅含版本、时间、故障阶段、错误码、连接与保护状态。核对预览后可保存到本机，系统不会自动上传。</p>
+        <button data-action="support">预览支持报告</button>
+      </section>
+      <section id="feedback" aria-labelledby="feedback-title">
+        <h2 id="feedback-title" tabindex="-1">本次操作</h2>
+        <p id="progress" role="status" aria-atomic="true"></p>
+        <div id="pair" hidden>
+          <canvas id="qr" aria-label="一次性配对二维码"></canvas>
+          <p>请仅在可信手机上扫描，切勿截图或转发。清屏只隐藏配对信息。作废邀请请填写邀请引用并使用“取消邀请”。</p>
+        </div>
+        <pre id="output" tabindex="0" aria-label="操作详情">等待本机授权</pre>
+        <div class="actions">
+          <button id="save-report" hidden>保存已预览的报告</button><button id="clear">清除本页信息</button>
+        </div>
+      </section>
+    </main>
+    <dialog id="review" aria-labelledby="review-title" aria-describedby="review-target review-impact">
+      <h2 id="review-title"></h2>
+      <p id="review-target"></p>
+      <p id="review-impact"></p>
+      <div class="actions">
+        <button type="button" id="review-cancel" autofocus>取消</button>
+        <button type="button" id="review-accept" class="danger">确认执行</button>
+      </div>
+    </dialog>
+  </body>
+</html>

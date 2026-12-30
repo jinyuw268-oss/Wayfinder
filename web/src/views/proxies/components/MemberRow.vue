@@ -57,7 +57,7 @@ function onClick() {
     <span v-if="selectable" class="row__dot" :class="{ 'row__dot--on': current }" aria-hidden="true" />
     <span class="row__name" :class="{ 'group-card__now-name': current }">{{ member.name }}</span>
     <span class="row__proto">{{ protocol }}</span>
-    <span class="wf-num row__rate" :class="rate.tier === 'plain' ? '' : `wf-rate--${rate.tier}`">{{ rate.text }}</span>
+    <span class="wf-num row__rate" :class="`wf-rate--${rate.tier}`">{{ rate.text }}</span>
     <span class="wf-num row__delay" :class="[`wf-delay--${delay.kind}`, `wf-delay--${delay.size}`]">
       <b>{{ delay.text }}</b>
       <i v-if="delay.unit">{{ delay.unit }}</i>
@@ -73,7 +73,8 @@ function onClick() {
   gap: var(--wf-space-2);
   width: 100%;
   min-width: 0;
-  min-height: 40px;
+  /* 与 GroupCard 虚拟列表的行高一致。 */
+  min-height: max(40px, var(--wf-control-height));
   padding: 0 var(--wf-space-2);
   border-radius: var(--wf-radius-sm);
 }
@@ -119,13 +120,8 @@ function onClick() {
   text-align: right;
 }
 
-.row__proto,
-.row__rate:not(.wf-rate--high):not(.wf-rate--top) {
+.row__proto {
   color: var(--wf-text-2);
-}
-
-.row__proto,
-.row__rate {
   font-size: var(--wf-text-sm);
 }
 

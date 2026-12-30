@@ -32,13 +32,13 @@
 | --- | --- |
 | 已发布的基础版 | 从 [Releases](https://github.com/jinyuw268-oss/Wayfinder/releases) 下载同一版本的安装包、校验文件和安装脚本 |
 | 严格代理设备 | 从 `main` 构建。`v0.1.0` 发布包早于该功能，不能仅凭文件名判断是否包含它 |
-| Android 远程管理 APK | 规划中，尚未发布。目标是在外查看家中设备、切换出口和刷新订阅，代理仍在 OpenWrt 上运行 |
+| Android 远程管理 | `main` 提供手机端和配套管理扩展源码。扩展单独安装，默认关闭。APK 构建结果未签名，尚无正式安装包。请先阅读[兼容性说明](docs/remote-compatibility.md) |
 
 **升级前先备份。** 当前主分支使用设置结构版本 3，旧版不能直接读取。请单独保留旧版本可用的配置和独立保护设置，降级或卸载前先确认设备保护不会中断。
 
 ## 从源码构建
 
-使用 Linux x86-64，或在 WSL2 的 Linux 文件系统内构建。准备 Bash、Git、GNU coreutils、tar、gzip、patch、Node.js 24.15+、npm 和 Go 1.27.3。Go 需要能取得 1.26.8 工具链。首次构建需要联网下载依赖，建议给临时目录留出至少 4 GB 空间。
+使用 Linux x86-64，或在 WSL2 的 Linux 文件系统内构建。准备 Bash、Git、GNU coreutils、tar、gzip、patch、Python 3.11+、Node.js 24.15+、npm 和 Go 1.27.3。Go 需要能取得 1.26.8 工具链。首次构建需要联网下载依赖，建议给临时目录留出至少 4 GB 空间。
 
 克隆仓库或解压 GitHub 源码 ZIP，在项目根目录运行以下命令。
 
@@ -46,7 +46,18 @@
 bash build.sh
 ```
 
-脚本会检查依赖和接口，编译 Vue 前端、Go 面板及内核，并验证 Linux amd64 安装包。`out/package/` 内含安装包、内核对应源码包、安装脚本和校验文件。
+请以普通用户运行。脚本检查依赖和接口，编译前端、Go 服务及内核，并验证安装包。默认输出在 `out/package/`，包含 x86-64 主包、安装脚本、内核对应源码、独立的手机管理扩展和校验文件。自定义版本号可用 `WAYFINDER_VERSION`。默认文件名沿用 `0.1.0`，核对版本时请同时检查来源和摘要。
+
+### 可选的 Android 客户端
+
+在开发机准备 JDK 17、Gradle 8.13、Android SDK Platform 36.1 和 Build-Tools 36.1.0。用 `ANDROID_HOME` 指向本机 SDK 目录，进入仓库根目录后运行以下命令。
+
+```sh
+cd android-remote
+gradle --no-daemon :app:assembleRelease
+```
+
+输出 `app/build/outputs/apk/release/app-release-unsigned.apk`。安装前必须签名。密钥由构建者单独保管，后续升级需保持签名连续性。仅构建主插件不需要 Android 工具链。
 
 ## 安装
 
@@ -59,8 +70,14 @@ sha256sum -c wayfinder-0.1.0-linux-amd64.tar.gz.sha256 &&
 
 在 LuCI 的「服务」菜单打开寻路，或在可信局域网访问路由器的 `2026` 端口。首次使用请设置管理密码，自行添加订阅或节点，配置终端接入。不要把管理端口直接暴露到公网。
 
+## 接入与手机管理
+
+- [接入终端与排查问题](docs/guide.md)介绍手动设置、DHCP、DNS 与恢复原网关。升级和回退见[安装说明](packaging/README.md)。
+- [严格代理](docs/strict-proxy.md)介绍设备保护与 Windows 检查脚本。[统一检测和主备维护](docs/strict-live-observers.md)列出运行条件，启用原子租约所需的系统模块须与目标内核匹配。
+- 需要远程管理时，请先从可信本地网络完成[管理扩展安装与初始化](packaging/openwrt-remote-product/OWNER.md)，再按[手机管理手册](docs/remote-management.md)配对、授权并准备恢复方式。手机只管理获准的对象，代理流量仍由 OpenWrt 处理。请勿将管理面板或本机授权页面直接映射到公网。
+
 ## 内核与许可
 
-Go 服务内嵌 Vue 界面。配套内核以 sing-box v1.14.1 和本仓库补丁构建，版本为 `1.14.1-wayfinder.5`。寻路与上游项目没有隶属或背书关系。使用对应内核源码包重建时，参见[内核说明](kernel/README.md)。
+Go 服务内嵌 Vue 界面。配套内核以 sing-box v1.14.1 和本仓库补丁构建，版本为 `1.14.1-wayfinder.11`。寻路与上游项目没有隶属或背书关系。使用对应内核源码包重建时，参见[内核说明](kernel/README.md)。
 
 寻路采用 [GPL-3.0-or-later](LICENSE)。第三方组件按各自许可分发，安装包附许可清单。

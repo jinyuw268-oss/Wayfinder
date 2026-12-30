@@ -141,7 +141,7 @@ const tookText = computed(() => (result.value ? `耗时 ${formatElapsed(result.v
   <section class="wf-card rules-card" :aria-labelledby="titleId">
     <header class="rules-card__head">
       <h2 :id="titleId" class="wf-card__title">真实路由</h2>
-      <p class="rules-card__desc wf-secondary">从路由器真实访问一次目标，看实际走的路径；耗时较长，点按钮才会发起。</p>
+      <p class="rules-card__desc wf-secondary">路由器会访问一次目标，确认实际路径。耗时较长，点按钮才会发起。</p>
     </header>
 
     <div class="diag__controls">

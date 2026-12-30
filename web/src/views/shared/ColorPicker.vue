@@ -48,4 +48,12 @@ const colors = ['靛蓝', '堇紫', '玫红', '天蓝', '橙色', '橄榄', '桃
 .colors__input:focus-visible + .colors__swatch {
   outline: 2px solid var(--wf-accent);
 }
+@media (max-width: 639px) {
+  .colors__item {
+    display: grid;
+    place-items: center;
+    width: var(--wf-touch-min);
+    height: var(--wf-touch-min);
+  }
+}
 </style>

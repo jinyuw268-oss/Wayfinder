@@ -1,6 +1,6 @@
 <!--
-  侧栏底部运行状态:外壳在不窄于 640px 时显示侧栏,这里也只在这个宽度挂载内容(ShellStatus),
-  手机底部导航不读取任何数据。数据与概览页共用一份(views/shell/runtime.ts)。
+  侧栏底部运行状态:桌面展开时才挂载内容(ShellStatus),
+  平板图标栏和手机底部导航不读取运行数据。数据与概览页共用一份(views/shell/runtime.ts)。
   运行状态要读概览与流量,都要登录。外壳在首次路由跳转完成之前会先渲染一次(那时还不知道要去的是不是登录页),
   这时不挂载;已知没登录(会话过期、刚退出)时也不挂载。鉴权状态读不到时照常挂载,与路由守卫「不臆测」一致。
 -->
@@ -10,7 +10,7 @@ import { useRoute } from 'vue-router'
 import { useSession } from '@/composables/useSession'
 import ShellStatus from './components/ShellStatus.vue'
 
-const query = window.matchMedia('(min-width: 640px)')
+const query = window.matchMedia('(min-width: 1024px)')
 const desktop = ref(query.matches)
 const onChange = (e: MediaQueryListEvent) => {
   desktop.value = e.matches

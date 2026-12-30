@@ -3,8 +3,9 @@
   宽屏是表格,列头可点击排序,放不下时在框内横向滚动(关闭按钮固定在右侧);手机宽度改为卡片式排列。
 -->
 <script setup lang="ts">
-import { computed, onScopeDispose, ref, type ComponentPublicInstance } from 'vue'
+import { computed, ref, type ComponentPublicInstance } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
+import { usePhoneLayout } from '@/views/shared/usePhoneLayout'
 import { ArrowDown, ArrowUp, LoaderCircle, X } from '@lucide/vue'
 import { formatBytes, formatDuration, formatRate } from '@/styles/semantic'
 import { formatDate, formatDateTime, formatTime } from '@/views/shared'
@@ -43,13 +44,7 @@ const columns: readonly Column[] = [
 const scrollEl = ref<HTMLElement | null>(null)
 
 // 手机宽度是卡片式排列,每条高得多;按排列方式给出预估高度,滚动条不会随测量大幅跳动。
-const narrowQuery = window.matchMedia('(max-width: 639px)')
-const narrow = ref(narrowQuery.matches)
-const onNarrowChange = (ev: MediaQueryListEvent) => {
-  narrow.value = ev.matches
-}
-narrowQuery.addEventListener('change', onNarrowChange)
-onScopeDispose(() => narrowQuery.removeEventListener('change', onNarrowChange))
+const narrow = usePhoneLayout()
 
 const virtualizer = useVirtualizer(
   computed(() => ({

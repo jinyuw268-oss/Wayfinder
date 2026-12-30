@@ -1,4 +1,4 @@
-<!-- 问号：页面上只留短句，原因和细节点开再看。点开的内容不计入页面句子。 -->
+<!-- 问号：页面上只留短句，原因和细节点开再看。展开后仍需保持短句。 -->
 <script setup lang="ts">
 import { ref } from 'vue'
 import { CircleHelp } from '@lucide/vue'
@@ -27,11 +27,12 @@ const open = ref(false)
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  height: 1.25em;
+  max-width: 100%;
   min-width: 0;
 }
 
 .copy-help .wf-btn {
+  flex: none;
   width: 1.25em;
   height: 1.25em;
   min-height: 0;
@@ -40,5 +41,13 @@ const open = ref(false)
 
 .copy-help__text {
   font-size: var(--wf-text-sm);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px) {
+  .copy-help .wf-btn {
+    width: var(--wf-touch-min);
+    height: var(--wf-touch-min);
+    min-height: var(--wf-touch-min);
+  }
 }
 </style>

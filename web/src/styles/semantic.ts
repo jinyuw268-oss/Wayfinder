@@ -194,7 +194,7 @@ export const kernelCapability: Record<KernelCapability, CapabilityText> = {
     provides: '改节点时直接替换出站。',
     degraded: '已降级。改节点要重新部署，连接会断一下。',
     detail: '具备时改节点不用重新部署。',
-    detailDegraded: '没有这项能力时，改节点、节点组或链式代理后要重新部署。',
+    detailDegraded: '缺少此能力。改节点、节点组或链式代理后要重新部署。',
   },
   probe_queue: {
     label: '测速排队',
@@ -244,6 +244,13 @@ export const kernelCapability: Record<KernelCapability, CapabilityText> = {
     degraded: '走代理或拒绝的终端可能直连。',
     detail: '直连不进内核时，这些终端仍进内核。按 IP 或网卡地址写都一样。',
     detailDegraded: '直连不进内核时，入口会放行直连目标。按 IP 或网卡地址写都一样。',
+  },
+  exact_uid: {
+    label: '管理直连',
+    provides: '支持两个管理账户分别直连。',
+    degraded: '自动重定向不提供管理直连。',
+    detail: '启用配套管理服务后生效。连接器和身份验证服务可独立联网。',
+    detailDegraded: '使用自动重定向时，请先更新内核。再启用配套管理服务。',
   },
 }
 

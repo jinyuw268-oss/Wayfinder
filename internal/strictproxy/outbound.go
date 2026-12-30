@@ -23,10 +23,11 @@ const (
 )
 
 type kernelConfig struct {
-	json     []byte
-	first    netip.Addr
-	port     uint16
-	exitName string
+	domainInstall *domainLaunchExpectation
+	json          []byte
+	first         netip.Addr
+	port          uint16
+	exitName      string
 }
 
 type resolveHost func(context.Context, string) (netip.Addr, error)
@@ -144,20 +145,34 @@ func checkTrust(ob map[string]any, first bool, keyCheck model.StrictKeyCheck) er
 }
 
 func buildConfig(ctx context.Context, doc *settings.Document, d model.StrictDevice, nodes []ports.NodeDefinition, resolve resolveHost) (kernelConfig, error) {
+	return buildConfigWithDomainPlan(ctx, doc, d, nodes, resolve, nil, nil)
+}
+
+func buildConfigBase(ctx context.Context, doc *settings.Document, d model.StrictDevice, nodes []ports.NodeDefinition, resolve resolveHost) (kernelConfig, error) {
 	var out kernelConfig
 	ids, name, err := selectHops(doc, d.Exit)
 	if err != nil {
 		return out, err
 	}
 	defs := make(map[string]ports.NodeDefinition, len(nodes))
+	ambiguous := map[string]bool{}
 	for _, n := range nodes {
+		if _, exists := defs[n.Node.ID]; exists {
+			ambiguous[n.Node.ID] = true
+		}
 		defs[n.Node.ID] = n
 	}
 	objs := make([]map[string]any, 0, len(ids))
 	for i, id := range ids {
+		atHop := func(e error) error {
+			if ambiguous[id] {
+				return e
+			}
+			return &hopConfigError{cause: e, nodes: ids, position: i + 1}
+		}
 		def, ok := defs[id]
 		if !ok || def.Endpoint {
-			return out, fmt.Errorf("第 %d 跳已删除、停用或不能用于严格模式", i+1)
+			return out, atHop(fmt.Errorf("第 %d 跳已删除、停用或不能用于严格模式", i+1))
 		}
 		if name == "" {
 			name = def.Node.Name
@@ -166,13 +181,13 @@ func buildConfig(ctx context.Context, doc *settings.Document, d model.StrictDevi
 		raw := json.NewDecoder(strings.NewReader(string(def.Outbound)))
 		raw.UseNumber()
 		if err := raw.Decode(&ob); err != nil || ob == nil {
-			return out, fmt.Errorf("第 %d 跳定义无效", i+1)
+			return out, atHop(fmt.Errorf("第 %d 跳定义无效", i+1))
 		}
 		if err := checkTrust(ob, i == 0, d.KeyCheck); err != nil {
-			return out, fmt.Errorf("第 %d 跳：%w", i+1, err)
+			return out, atHop(fmt.Errorf("第 %d 跳：%w", i+1, err))
 		}
 		if nonempty(ob["detour"]) || nonempty(ob["private_key_path"]) {
-			return out, fmt.Errorf("第 %d 跳依赖外部出站或密钥文件", i+1)
+			return out, atHop(fmt.Errorf("第 %d 跳依赖外部出站或密钥文件", i+1))
 		}
 		// 不复用普通内核的拨号接口、标记或域名查询设置。后续跳点的连接经上个跳点，
 		// 域名由接到拨号请求的上一跳解释，而不是交给本地 DNS。
@@ -184,12 +199,12 @@ func buildConfig(ctx context.Context, doc *settings.Document, d model.StrictDevi
 		port, _ := ob["server_port"].(json.Number)
 		n, err := strconv.ParseUint(string(port), 10, 16)
 		if err != nil || n == 0 || strings.TrimSpace(hostname) == "" {
-			return out, fmt.Errorf("第 %d 跳的地址或端口无效", i+1)
+			return out, atHop(fmt.Errorf("第 %d 跳的地址或端口无效", i+1))
 		}
 		if i == 0 {
 			ip, err := resolve(ctx, hostname)
 			if err != nil || !ip.Is4() || ip.String() == d.IP || ip.String() == gatewayAddr(d.GatewayCIDR) {
-				return out, errors.New("无法取得允许的第一跳 IPv4 地址")
+				return out, atHop(errors.New("无法取得允许的第一跳 IPv4 地址"))
 			}
 			out.first, out.port = ip, uint16(n)
 			if tls, _ := ob["tls"].(map[string]any); tls != nil && !nonempty(tls["server_name"]) {

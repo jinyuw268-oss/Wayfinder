@@ -4,7 +4,7 @@ import type {
   RefreshResult,
   SubscriptionInput,
   SubscriptionSource,
-  SubscriptionTraffic,
+  SubscriptionStatus,
   SubscriptionView,
 } from '@/api'
 import type { Tone } from '@/styles/semantic'
@@ -170,17 +170,22 @@ export function describeRefreshAll(list: RefreshResult[], nameOf: (id: string) =
 }
 
 export interface TrafficInfo {
-  usedBytes: number
+  /** 提供方最近一次没有给出上传与下载用量时为空。 */
+  usedBytes?: number
   totalBytes: number
-  /** 已用比例(0–100),总量未知时为空。 */
+  /** 已用比例(0–100),总量或用量未知时为空。 */
   percent?: number
   expireAt?: string
 }
 
-export function trafficInfo(t: SubscriptionTraffic): TrafficInfo {
-  const usedBytes = t.uploadBytes + t.downloadBytes
-  const percent = t.totalBytes > 0 ? Math.min(100, (usedBytes / t.totalBytes) * 100) : undefined
-  return { usedBytes, totalBytes: t.totalBytes, percent, expireAt: t.expireAt }
+/** 订阅的提供方流量与到期;从没给出过任何信息、也不是缺用量时为空。 */
+export function trafficInfo(status: Pick<SubscriptionStatus, 'traffic' | 'usageMissing'>): TrafficInfo | undefined {
+  const t = status.traffic
+  if (!t && !status.usageMissing) return undefined
+  const usedBytes = t && !status.usageMissing ? t.uploadBytes + t.downloadBytes : undefined
+  const totalBytes = t?.totalBytes ?? 0
+  const percent = usedBytes !== undefined && totalBytes > 0 ? Math.min(100, (usedBytes / totalBytes) * 100) : undefined
+  return { usedBytes, totalBytes, percent, expireAt: t?.expireAt }
 }
 
 export interface Notice {
@@ -202,14 +207,14 @@ export function usageTone(percent: number | undefined): Tone | undefined {
 }
 
 /** 提供方流量与到期的提醒:快到期 / 已到期、流量快用完 / 已用完。 */
-export function trafficNotices(t: SubscriptionTraffic | undefined, now: number): Notice[] {
-  if (!t) return []
+export function trafficNotices(info: TrafficInfo | undefined, now: number): Notice[] {
+  if (!info) return []
   const out: Notice[] = []
-  const tone = usageTone(trafficInfo(t).percent)
+  const tone = usageTone(info.percent)
   if (tone === 'danger') out.push({ label: '流量已用完', tone })
   else if (tone === 'warn') out.push({ label: '流量快用完', tone })
-  if (t.expireAt) {
-    const left = new Date(t.expireAt).getTime() - now
+  if (info.expireAt) {
+    const left = new Date(info.expireAt).getTime() - now
     if (!Number.isNaN(left)) {
       if (left <= 0) out.push({ label: '已到期', tone: 'danger' })
       else if (left <= EXPIRE_SOON_DAYS * DAY_MS) out.push({ label: '快到期', tone: 'warn' })

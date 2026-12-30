@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wf_diagnostic_sign_in">未登录</string>
+    <string name="wf_diagnostic_connect">待验证连接</string>
+    <string name="wf_diagnostic_reading">正在验证并读取</string>
+    <string name="wf_diagnostic_read_complete">本次读取完成，连接已关闭</string>
+    <string name="wf_diagnostic_interrupted">管理连接中断</string>
+    <string name="wf_diagnostic_recheck">未通过验证</string>
+    <string name="wf_diagnostic_again">已停止读取，待重新验证</string>
+    <string name="wf_diagnostic_changed">接入设置已变更</string>
+    <string name="wf_diagnostic_trial_awaiting">出口试用等待确认 · 查看回执或回滚</string>
+    <string name="wf_diagnostic_trial_active">出口试用进行中 · 查看回执</string>
+    <string name="wf_diagnostic_trial_unknown">出口试用结果待核对 · 查看原回执</string>
+    <string name="wf_diagnostic_trial_local">出口需要本地处理 · 查看回执</string>
+    <string name="wf_diagnostic_unlock_title">解锁寻路</string>
+    <string name="wf_diagnostic_unlock_detail">解锁后仍需重新核对这台手机的路由器授权</string>
+    <string name="wf_diagnostic_maintenance_title">确认寻路维护</string>
+    <string name="wf_diagnostic_maintenance_detail">验证本机身份后，仅签署当前操作</string>
+    <string name="wf_diagnostic_sign_title">确认固定目标诊断</string>
+    <string name="wf_diagnostic_sign_detail">验证身份后只签署这一次诊断请求</string>
+    <string name="wf_diagnostic_local_report">本地诊断报告</string>
+    <string name="wf_diagnostic_contents">只含版本、阶段、时间、错误码、连接和保护状态。不会自动上传。</string>
+    <string name="wf_diagnostic_preview">预览诊断报告</string>
+    <string name="wf_diagnostic_complete_preview">下面是将写入文件的完整内容。</string>
+    <string name="wf_diagnostic_save">选择位置并保存这份报告</string>
+    <string name="wf_diagnostic_hide">关闭预览</string>
+    <string name="wf_diagnostic_saving">正在等待系统选择或处理保存，完成后可再次选择位置。</string>
+    <string name="wf_diagnostic_previous_saved">之前确认的报告已保存。</string>
+    <string name="wf_diagnostic_previous_failed">之前确认的报告写入未确认。请检查保存位置。</string>
+    <string name="wf_diagnostic_repreview">连接或会话已变更，请重新预览诊断报告。</string>
+    <string name="wf_diagnostic_closed">已关闭预览。如需保存，请重新预览。</string>
+    <string name="wf_diagnostic_canceled">未选择保存位置。可以重新选择。</string>
+    <string name="wf_diagnostic_chooser_failed">无法打开系统保存界面，未保存报告。请稍后重试。</string>
+    <string name="wf_diagnostic_saved">已保存所预览的报告。</string>
+    <string name="wf_diagnostic_write_failed">未确认写入成功。请检查保存位置。</string>
+    <string name="wf_diagnostic_fixed_title">固定目标诊断</string>
+    <string name="wf_diagnostic_fixed_ready">仅诊断本地管理员批准的固定目标。开始前需再次验证本机身份。</string>
+    <string name="wf_diagnostic_fixed_start">验证身份并开始诊断</string>
+    <string name="wf_diagnostic_fixed_missing">没有仍然有效的固定目标读数。请重新诊断。</string>
+    <string name="wf_diagnostic_time_unknown">没有可核实的采样时间，当前延迟未知。</string>
+    <string name="wf_diagnostic_wait_long">仍在等待本次结果。可以停止等待，但无法确认远端是否停止。</string>
+</resources>

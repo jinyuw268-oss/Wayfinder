@@ -137,10 +137,7 @@ function toggle(id: string) {
                 <span class="wf-truncate" :title="n.name">{{ n.name }}</span>
               </td>
               <td>{{ nodeProtocol[n.type] ?? n.type }}</td>
-              <td
-                class="wf-num"
-                :class="rateDisplay(n.rate).tier === 'plain' ? '' : `wf-rate--${rateDisplay(n.rate).tier}`"
-              >
+              <td class="wf-num" :class="`wf-rate--${rateDisplay(n.rate).tier}`">
                 {{ rateDisplay(n.rate).text }}
               </td>
               <td :class="{ 'wf-muted': !n.udp }">{{ n.udp ? '支持' : '不支持' }}</td>

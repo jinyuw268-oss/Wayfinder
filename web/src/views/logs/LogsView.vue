@@ -46,7 +46,7 @@ const streamTrouble = computed(() => !!stream.value?.error.value)
 const kernelNote = computed(() => {
   const k = freshSnapshot(overview)?.kernel
   if (!k || k.state === 'running') return ''
-  return `内核${kernelState[k.state].label}，目前只有面板自己的日志；内核运行后会继续显示内核日志。`
+  return `内核${kernelState[k.state].label}，目前只有面板自己的日志。内核运行后会继续显示内核日志。`
 })
 
 const countText = computed(() => {
@@ -154,14 +154,14 @@ function clearFilters() {
           <EmptyState
             v-else-if="filtered && rows.length"
             title="没有符合筛选条件的日志"
-            description="换个来源或关键字试试；新的日志符合条件时会出现在这里。"
+            description="换个来源或关键字试试。符合条件的新日志会出现在这里。"
           >
             <button type="button" class="wf-btn" @click="clearFilters">清除筛选</button>
           </EmptyState>
           <EmptyState
             v-else-if="cleared"
             title="已清屏"
-            description="新的日志会继续显示在这里；面板与内核保存的日志不受影响。"
+            description="新的日志会继续显示在这里。面板与内核保存的日志不受影响。"
           >
             <button type="button" class="wf-btn" @click="feed.reload()">重新读取最近的日志</button>
           </EmptyState>

@@ -1,0 +1,18 @@
+<resources>
+    <string name="wf_edition_signed_in">已登录；连接后核对手机权限</string>
+    <string name="wf_edition_domain_label">你的远程管理 HTTPS 域名</string>
+    <string name="wf_edition_router_label">本地面板提供的路由器 ID</string>
+    <string name="wf_edition_copy_key_button">复制本机配对公钥</string>
+    <string name="wf_edition_key_clip_label">寻路配对公钥</string>
+    <string name="wf_edition_key_copied">已复制本机公开配对资料，请与本地管理员核对。</string>
+    <string name="wf_edition_pair_imported">已载入配对设置。请用获准的账号登录，再签名申请管理员批准。</string>
+    <string name="wf_edition_recovery_checking">正在核对恢复服务和手机…</string>
+    <string name="wf_edition_recovery_receipt">已收到独立验证与签名回执</string>
+    <string name="wf_edition_credential_staged">服务已暂存凭据。未经新的维护确认，当前配置不会改变。</string>
+    <string name="wf_edition_credential_title">替换批准的出口凭据</string>
+    <string name="wf_edition_maintenance_channel">受控维护连接</string>
+    <string name="wf_edition_watching">正在监听已授权的状态变化</string>
+    <string name="wf_edition_reading">正在验证手机权限并读取…</string>
+    <string name="wf_edition_read_done">本次已读取获授权的数据</string>
+    <string name="wf_edition_read_failed">读取失败，没有用旧状态冒充当前状态</string>
+</resources>

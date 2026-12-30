@@ -4,7 +4,6 @@ import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type MemSample } from '@/api'
 import EmptyState from '@/components/EmptyState.vue'
-import ErrorState from '@/components/ErrorState.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { RouterLink } from 'vue-router'
 import { useResource } from '@/composables/useResource'
@@ -12,7 +11,7 @@ import { useStream } from '@/composables/useStream'
 import { formatBytes, formatRate, memSource } from '@/styles/semantic'
 import { buildExitRows, type LoadState } from './exitBoard'
 import { formatMbps, MEMORY_LINES, TRAFFIC_LINES } from './chart'
-import { useEvents, useNow } from '@/views/shared'
+import { ResourceState, useEvents, useNow } from '@/views/shared'
 import { useSharedConnectivity, useSharedGroups } from './overviewReads'
 import { memoryFigure } from '@/views/shell/labels'
 import {
@@ -135,19 +134,14 @@ const memoryLabel = computed(() => {
       />
     </PageHeader>
     <div class="wf-stack">
-      <ErrorState
-        v-if="routing.error.value"
-        :error="routing.error.value"
-        :retry-in-ms="routing.retryInMs.value"
-        @retry="routing.reload()"
-      />
-      <div v-else-if="exitBoard.empty && !exitLoading" class="wf-card">
-        <EmptyState title="还没有启用的分流" description="打开一条分流后，这里列出出口。">
-          <RouterLink :to="{ name: 'settings-routing' }" class="wf-btn wf-btn--sm">目标分流</RouterLink>
-        </EmptyState>
-      </div>
-      <ExitTable v-else :rows="exitBoard.rows" :empty="false" :loading="exitLoading" />
-
+      <ResourceState :resource="routing" loading-label="正在读取出口…" stale-label="显示的是上次读到的出口设置">
+        <div v-if="exitBoard.empty && !exitLoading" class="wf-card">
+          <EmptyState title="还没有启用的分流" description="打开一条分流后，这里列出出口。">
+            <RouterLink :to="{ name: 'settings-routing' }" class="wf-btn wf-btn--sm">目标分流</RouterLink>
+          </EmptyState>
+        </div>
+        <ExitTable v-else :rows="exitBoard.rows" :empty="false" :loading="exitLoading" />
+      </ResourceState>
       <div class="overview__split">
         <TrendCard
           title="近 120 秒"
@@ -167,12 +161,14 @@ const memoryLabel = computed(() => {
             <div class="overview__figures">
               <FigureStat
                 label="上传"
+                speed
                 :color="TRAFFIC_LINES[0]?.color"
                 :value="formatRate(sample.upBps)"
                 :sub="`本次运行累计 ${formatBytes(sample.upTotalBytes)}`"
               />
               <FigureStat
                 label="下载"
+                speed
                 :color="TRAFFIC_LINES[1]?.color"
                 :value="formatRate(sample.downBps)"
                 :sub="`本次运行累计 ${formatBytes(sample.downTotalBytes)}`"

@@ -110,10 +110,12 @@ func (m *Manager) deployFrom(ctx context.Context, action model.KernelAction, cur
 	if err := m.refuseConflicts(ctx); err != nil {
 		return deployResult{}, err
 	}
+	m.invalidateProductRoutes(cur)
 	doc, err := m.loadDocForDeploy(ctx)
 	if err != nil {
 		return deployResult{}, err
 	}
+	proof := m.captureProductRoutes(ctx, doc.Revision)
 	caps := m.capsFor(ctx)
 	cfg, files, gerr := m.builder.GenerateWithFiles(ctx, doc, caps, ports.GenerateOptions{})
 	if gerr != nil {
@@ -133,6 +135,7 @@ func (m *Manager) deployFrom(ctx context.Context, action model.KernelAction, cur
 		}
 		m.mu.Unlock()
 		if same {
+			m.publishProductRoutes(ctx, cur, proof)
 			return deployResult{ok: true, unchanged: true}, nil
 		}
 	}
@@ -159,7 +162,7 @@ func (m *Manager) deployFrom(ctx context.Context, action model.KernelAction, cur
 			m.log.Warn("old kernel did not stop cleanly", "pid", cur.pid, "err", err.Message)
 		}
 	}
-	return m.launchWithFallback(ctx, doc, launchSpec{config: cfg, view: view, genCaps: caps, oldPID: oldPID}), nil
+	return m.launchWithFallback(ctx, doc, launchSpec{config: cfg, view: view, genCaps: caps, oldPID: oldPID, routeProof: proof}), nil
 }
 
 // refuseConflicts 有冲突服务在运行时拒绝启动;只是开机自启而未运行的不拒绝。
@@ -191,7 +194,8 @@ type launchSpec struct {
 	fallback bool
 	genCaps  []model.KernelCapability
 	// oldPID 重启前的进程;新进程的 PID 须与它不同。
-	oldPID int
+	oldPID     int
+	routeProof productRouteProof
 }
 
 // launchWithFallback 起正常配置;启动后失败(提前退出、就绪超时、标签对不上)就停掉它,改起直连兜底。
@@ -278,7 +282,11 @@ func (m *Manager) launch(ctx context.Context, s launchSpec) *model.Error {
 		return rerr
 	}
 	caps := m.afterReady(ctx, rk)
+	route := s.routeProof.ready(ctx)
 	m.mu.Lock()
+	if !s.fallback && route != nil {
+		rk.productRouteProof, rk.productRoutes = s.routeProof, route
+	}
 	rk.version, rk.caps = version, caps
 	m.caps = caps
 	m.state = model.KernelRunning

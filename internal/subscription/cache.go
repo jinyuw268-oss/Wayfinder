@@ -48,7 +48,9 @@ type cacheMeta struct {
 	LastAttempt time.Time                  `json:"lastAttempt,omitzero"`
 	FailCount   int                        `json:"failCount,omitzero"`
 	Traffic     *model.SubscriptionTraffic `json:"traffic,omitempty"`
-	LastError   string                     `json:"lastError,omitempty"`
+	// Usage 缺省表示没有记录:面板照常显示缓存里的用量,手机按未知处理,下一次成功拉取后写入。
+	Usage     usageMark `json:"usage,omitempty"`
+	LastError string    `json:"lastError,omitempty"`
 	// Links 按链接顺序记指纹与最近一次是否成功。
 	Links []cacheLink `json:"links,omitempty"`
 }

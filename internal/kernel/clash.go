@@ -42,8 +42,9 @@ const (
 // 每次请求都经 endpoint 取当前地址与密钥(内核重启后两者都可能变)。endpoint 返回的错误原样转出,
 // 其余错误一律是 *model.Error,且任何错误信息都不含密钥。
 type ClashClient struct {
-	endpoint func() (ClashEndpoint, error)
-	client   *http.Client
+	selectionMu sync.Mutex
+	endpoint    func() (ClashEndpoint, error)
+	client      *http.Client
 
 	// 时限与上限在构造时取上面的常量,测试里可以调小。
 	requestTimeout time.Duration
@@ -91,12 +92,13 @@ func NewClashClient(endpoint func() (ClashEndpoint, error)) *ClashClient {
 
 // clashRequest 一次 REST 请求。path 是已转义的路径;route 是不含对象名的路由写法,只用于错误信息。
 type clashRequest struct {
-	method  string
-	path    string
-	route   string
-	query   url.Values
-	body    any
-	timeout time.Duration
+	method            string
+	path              string
+	route             string
+	query             url.Values
+	body              any
+	timeout           time.Duration
+	productProbeNonce string
 }
 
 func clashGet(path string) clashRequest {
@@ -105,8 +107,9 @@ func clashGet(path string) clashRequest {
 
 // clashReply 内核的应答(应答体已读完)。
 type clashReply struct {
-	status int
-	body   []byte
+	status            int
+	body              []byte
+	productProbeFresh bool
 }
 
 // send 发出请求并读完应答体。只在没拿到完整应答(连不上、超时、断开、应答过大)时返回错误,
@@ -139,6 +142,9 @@ func (c *ClashClient) send(ctx context.Context, req clashRequest) (ClashEndpoint
 		return ep, clashReply{}, model.Errorf(model.CodeInternal, "内核管理接口地址不可用：%s", ep.Addr)
 	}
 	clashSetBearer(hreq.Header, ep.Secret)
+	if req.productProbeNonce != "" {
+		hreq.Header.Set(productProbeNonceHeader, req.productProbeNonce)
+	}
 	if body != nil {
 		hreq.Header.Set("Content-Type", "application/json")
 	}
@@ -154,7 +160,9 @@ func (c *ClashClient) send(ctx context.Context, req clashRequest) (ClashEndpoint
 	if int64(len(data)) > c.maxBody {
 		return ep, clashReply{}, model.Errorf(model.CodeInternal, "内核管理接口应答超过 %s 上限（%s）", clashSizeText(c.maxBody), req.route)
 	}
-	return ep, clashReply{status: resp.StatusCode, body: data}, nil
+	values := resp.Header.Values(productProbeNonceHeader)
+	fresh := req.productProbeNonce != "" && len(values) == 1 && values[0] == req.productProbeNonce
+	return ep, clashReply{status: resp.StatusCode, body: data, productProbeFresh: fresh}, nil
 }
 
 // call 发请求并要求 2xx;out 非 nil 时把应答体按 JSON 读进 out。

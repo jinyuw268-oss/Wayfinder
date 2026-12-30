@@ -67,7 +67,7 @@ probe_queue:内核管理接口的单节点与组测速经测速协调器排队(p
 -				})
 -			}
 +		realTag := group.RealTag(server.outbound, proxy)
-+		result, probed := wayfinderProbeProxy(server, r, proxy, realTag, url, expected, time.Millisecond*time.Duration(timeout))
++		result, probed := wayfinderProbeProxy(server, w, r, proxy, realTag, url, expected, time.Millisecond*time.Duration(timeout))
 +		if probed {
  			for _, detour := range server.outbound.Outbounds() {
  				urlTestGroup, isURLTestGroup := detour.(adapter.URLTestGroup)

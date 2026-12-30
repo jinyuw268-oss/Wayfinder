@@ -72,7 +72,7 @@ export function validateCidr(v: string): string | undefined {
   const s = v.trim()
   if (s === '') return '请填写网段。'
   const slash = s.indexOf('/')
-  if (slash < 0) return '网段需要带前缀长度，例如 192.0.2.0/24。'
+  if (slash < 0) return '网段需带前缀长度，例如 192.0.2.0/24。'
   const addr = s.slice(0, slash)
   const prefix = s.slice(slash + 1)
   const v4 = isIPv4(addr)

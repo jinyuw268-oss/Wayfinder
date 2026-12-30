@@ -94,6 +94,10 @@ export const endpoints = {
   terminalsDelete: { method: 'DELETE', path: '/terminals/{id}', absolute: false, access: 'protected', stream: false, summary: "删除终端策略" },
   terminalsReorder: { method: 'PUT', path: '/terminals/order', absolute: false, access: 'protected', stream: false, summary: "终端策略排序（即优先级）" },
   lanClients: { method: 'GET', path: '/terminals/clients', absolute: false, access: 'protected', stream: false, summary: "局域网终端及其生效策略" },
+  strictCheckScope: { method: 'GET', path: '/strict-devices/{id}/checks', absolute: false, access: 'protected', stream: false, summary: "读取本机检测前告知" },
+  strictCheckStart: { method: 'POST', path: '/strict-devices/{id}/checks', absolute: false, access: 'protected', stream: false, summary: "发起一次固定目标检测" },
+  strictCheckRead: { method: 'GET', path: '/strict-devices/{id}/checks/{run}', absolute: false, access: 'protected', stream: false, summary: "读取检测进度或本轮结果" },
+  strictCheckCancel: { method: 'DELETE', path: '/strict-devices/{id}/checks/{run}', absolute: false, access: 'protected', stream: false, summary: "取消未完成检测" },
   strictDevicesList: { method: 'GET', path: '/strict-devices', absolute: false, access: 'protected', stream: false, summary: "严格设备与独立阻断状态" },
   strictDevicesCreate: { method: 'POST', path: '/strict-devices', absolute: false, access: 'protected', stream: false, summary: "添加严格设备，先装防火墙" },
   strictDevicesUpdate: { method: 'PUT', path: '/strict-devices/{id}', absolute: false, access: 'protected', stream: false, summary: "修改严格设备出口及校验" },
@@ -508,6 +512,26 @@ export function terminalsReorder(body: T.OrderRequest, signal?: AbortSignal): Pr
 /** 局域网终端及其生效策略 */
 export function lanClients(signal?: AbortSignal): Promise<T.LanClient[]> {
   return request<T.LanClient[]>('GET', '/terminals/clients', { signal })
+}
+
+/** 读取本机检测前告知 */
+export function strictCheckScope(id: string, signal?: AbortSignal): Promise<T.StrictCheckScope> {
+  return request<T.StrictCheckScope>('GET', `/strict-devices/${encodeURIComponent(id)}/checks`, { signal, redirect: 'error', expectedStatuses: [200] })
+}
+
+/** 发起一次固定目标检测 */
+export function strictCheckStart(id: string, review: string, signal?: AbortSignal): Promise<T.StrictCheckResponse> {
+  return request<T.StrictCheckResponse>('POST', `/strict-devices/${encodeURIComponent(id)}/checks`, { review, signal, redirect: 'error', expectedStatuses: [200, 202] })
+}
+
+/** 读取检测进度或本轮结果 */
+export function strictCheckRead(id: string, run: string, signal?: AbortSignal): Promise<T.StrictCheckResponse> {
+  return request<T.StrictCheckResponse>('GET', `/strict-devices/${encodeURIComponent(id)}/checks/${encodeURIComponent(run)}`, { signal, redirect: 'error', expectedStatuses: [200] })
+}
+
+/** 取消未完成检测 */
+export function strictCheckCancel(id: string, run: string, signal?: AbortSignal): Promise<void> {
+  return request<void>('DELETE', `/strict-devices/${encodeURIComponent(id)}/checks/${encodeURIComponent(run)}`, { signal, redirect: 'error', expectedStatuses: [204] })
 }
 
 /** 严格设备与独立阻断状态 */

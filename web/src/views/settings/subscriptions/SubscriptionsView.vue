@@ -120,7 +120,7 @@ const remove = useAction((s: SubscriptionView) => api.subscriptionsDelete(s.id),
 async function onRemove(s: SubscriptionView) {
   const ok = await confirm({
     title: '删除订阅',
-    message: `确定删除「${s.name}」？它的 ${s.status.nodeCount} 个节点会一并移除；如果仍被节点组等引用，需要先解除引用。`,
+    message: `确定删除「${s.name}」？它的 ${s.status.nodeCount} 个节点会一并移除。如果仍被节点组等引用，需要先解除引用。`,
     confirmText: '删除',
     danger: true,
   })

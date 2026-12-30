@@ -22,6 +22,12 @@ type Config struct {
 	// Assets 前端产物(根下有 index.html);为 nil 时界面路径回 503 并说明未构建。
 	Assets fs.FS
 	Logger *slog.Logger
+	// StrictGatewayPreview mounts only the explicit loopback-only preview.
+	// Zero preserves the default route registry and ordinary panel behavior.
+	StrictGatewayPreview StrictGatewayPreviewConfig
+	// StrictNetworkPreview mounts only an explicitly configured trusted
+	// local gateway check. The zero value adds no active routes.
+	StrictNetworkPreview StrictChecksPreviewConfig
 }
 
 // New 返回装配好的 http.Handler。
@@ -30,8 +36,21 @@ func New(cfg Config) http.Handler {
 		cfg.Logger = slog.Default()
 	}
 	mux := http.NewServeMux()
+	var local http.Handler
+	if checks := cfg.StrictNetworkPreview; checks.Enabled && checks.Source != nil && checks.Field != nil && checks.Field.Valid() {
+		local = NewStrictChecksPreview(checks)
+	}
 	for _, ep := range apiregistry.Endpoints() {
+		if ep.LocalCheck {
+			if local != nil {
+				mux.Handle(ep.Method+" "+ep.FullPath(), local)
+			}
+			continue
+		}
 		mux.Handle(ep.Method+" "+ep.FullPath(), endpointHandler(cfg, ep))
+	}
+	if preview := cfg.StrictGatewayPreview; preview.Source != nil && StrictGatewayLoopback(preview.Listen) {
+		mux.Handle(strictGatewayPattern, strictGatewayPreview(preview))
 	}
 	// 接口前缀下没有匹配的路径或方法:统一 404,不落到前端页面。
 	// 这两个兜底模式都不带方法,避免与带方法的接口模式互相冲突(Go 1.22 ServeMux 的特异性规则)。

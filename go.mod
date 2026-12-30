@@ -6,7 +6,6 @@ toolchain go1.27.3
 
 require (
 	github.com/coder/websocket v1.8.14
-	github.com/google/go-cmp v0.7.0
 	github.com/miekg/dns v1.1.72
 	github.com/sagernet/sing v0.9.4
 	github.com/sagernet/sing-box v1.14.1

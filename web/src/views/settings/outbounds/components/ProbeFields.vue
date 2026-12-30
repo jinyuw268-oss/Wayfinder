@@ -78,7 +78,7 @@ const fields: readonly Field[] = [
       label="切换容差"
       unit="毫秒"
       optional
-      :hint="`新成员要比当前的快出这么多才切换，免得来回跳，${range('toleranceMs')}；留空沿用全局设置。`"
+      :hint="`新成员至少快这么多才切换。可减少来回切换。${range('toleranceMs')}。留空沿用全局设置。`"
       :error="errors.toleranceMs"
     />
     <p v-if="!switching" class="wf-field__hint probe-fields__wide">

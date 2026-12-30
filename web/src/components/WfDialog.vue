@@ -3,9 +3,10 @@
   用法:<WfDialog v-model:open="show" title="新增订阅"> 内容 <template #footer>按钮</template></WfDialog>
 -->
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { X } from '@lucide/vue'
 
+const titleId = useId()
 const props = defineProps<{ title: string; width?: string }>()
 const open = defineModel<boolean>('open', { required: true })
 const el = ref<HTMLDialogElement>()
@@ -93,13 +94,14 @@ function onDialogClose() {
   <dialog
     ref="el"
     class="wf-dialog"
+    :aria-labelledby="titleId"
     :style="{ width: props.width ?? 'min(560px, calc(100vw - 32px))' }"
     @close="onDialogClose"
     @click="onBackdrop"
   >
     <div class="wf-dialog__inner">
       <header class="wf-dialog__header">
-        <h2>{{ title }}</h2>
+        <h2 :id="titleId">{{ title }}</h2>
         <button type="button" class="wf-btn wf-btn--ghost wf-btn--icon" aria-label="关闭" @click="open = false">
           <X :size="18" aria-hidden="true" />
         </button>

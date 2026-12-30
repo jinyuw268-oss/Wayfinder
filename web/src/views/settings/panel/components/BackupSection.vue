@@ -172,7 +172,7 @@ const applyOutcome = computed(() => {
           </label>
         </fieldset>
         <p class="wf-field__hint">
-          备份文件含订阅地址等敏感内容，请妥善保管；不含访问密码、登录会话与内核管理接口密钥。
+          备份文件含订阅地址等敏感内容，请妥善保管。不含访问密码、登录会话与内核管理接口密钥。
         </p>
         <div class="backup__actions">
           <button type="button" class="wf-btn wf-btn--primary" :disabled="exporting" @click="onExport">

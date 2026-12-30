@@ -164,6 +164,36 @@ wf_zonename() {
 	echo "$z"
 }
 
+wf_owner_metadata() {
+	/usr/bin/ucode -lfs -e '
+		let s = fs.lstat(ARGV[0]);
+		if (!s || s.type != ARGV[1] || (s.type == "file" && s.nlink != 1)) exit(1);
+		printf("%d:%o", s.uid, s.mode);
+	' "$1" "$2"
+}
+# OpenWrt keeps an empty private delta after uci commit and revert.
+# Reject any data, including changes the UCI parser cannot interpret.
+wf_owner_delta_clean() {
+	local dir=/tmp/.uci delta=/tmp/.uci/wayfinder_remote_owner
+	[ ! -L "$dir" ] && [ ! -L "$delta" ] || return 1
+	[ ! -e "$dir" ] || [ "$(wf_owner_metadata "$dir" directory)" = 0:700 ] || return 1
+	[ ! -e "$delta" ] || { [ "$(wf_owner_metadata "$delta" file)" = 0:600 ] && [ ! -s "$delta" ]; }
+}
+
+# Read only committed owner settings. UCI can fail with empty stdout, and
+# changes that cannot be parsed must not enable a privileged session.
+wf_owner_enabled() {
+	local pending enabled
+	wf_owner_delta_clean || return 1
+	[ "$(wf_owner_metadata /etc/config/wayfinder_remote_owner file)" = 0:600 ] || return 1
+	pending="$(uci -q changes wayfinder_remote_owner)" || return 1
+	[ -z "$pending" ] || return 1
+	enabled="$(uci -q get wayfinder_remote_owner.main.owner_enabled)" || return 1
+	[ "$enabled" = 1 ] && wf_owner_delta_clean || return 1
+	[ "$(wf_owner_metadata /etc/init.d/wayfinder-remote-owner file)" = 0:755 ] &&
+		/etc/init.d/wayfinder-remote-owner check_preview
+}
+
 start_service() {
 	local enabled port data_mount mount_wait log_level data_real mp tz strict=0
 	config_load wayfinder
@@ -219,11 +249,22 @@ start_service() {
 		strict=1
 	fi
 	# procd_set_param env 写两次时后一次覆盖前一次。
-	if [ -n "$tz" ]; then
-		procd_set_param env WAYFINDER_LOG="$log_level" TZ="$tz" WAYFINDER_STRICT_GUARD="$strict"
-	else
-		procd_set_param env WAYFINDER_LOG="$log_level" WAYFINDER_STRICT_GUARD="$strict"
+	set -- WAYFINDER_LOG="$log_level" WAYFINDER_STRICT_GUARD="$strict"
+	if [ -n "$tz" ]; then set -- "$@" TZ="$tz"; fi
+	# The companion remains opt-in. The owner also recovers a pending
+	# transaction while the separately supervised ingress is stopped.
+	if [ -x /etc/init.d/wayfinder-remote-owner ] &&
+	   [ ! -L /etc/init.d/wayfinder-remote-owner ] &&
+	   [ ! -e /etc/wayfinder-remote-product/upgrade.pending ] &&
+	   [ ! -L /etc/wayfinder-remote-product/upgrade.pending ] &&
+	   [ -f /usr/libexec/wayfinder-remote-owner/managed ] &&
+	   [ ! -L /usr/libexec/wayfinder-remote-owner/managed ] &&
+	   wf_owner_enabled &&
+	   [ -f /etc/wayfinder-remote-product/owner.json ] &&
+	   [ ! -L /etc/wayfinder-remote-product/owner.json ]; then
+		set -- "$@" WAYFINDER_PRODUCT_SESSIONS=1 WAYFINDER_PRODUCT_SESSION_CONFIG=/etc/wayfinder-remote-product/owner.json
 	fi
+	procd_set_param env "$@"
 	procd_set_param respawn 3600 5 5
 	procd_set_param term_timeout 10
 	# procd 把标准输出记为 daemon.info、标准错误记为 daemon.err;面板把 debug 与 info 写标准输出,warn 与 error 写标准错误

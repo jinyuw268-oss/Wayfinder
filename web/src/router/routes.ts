@@ -1,7 +1,7 @@
 // 完整路由表与导航(契约文件:改动需同步 contracts.lock)。
 //
 // 信息结构:主导航 概览 / 代理 / 连接 / 日志 / 规则 / 设置 / 指南;手机底部改为 概览 / 代理 / 连接 / 设置 / 更多。设置下分页签
-// 面板设置 / 订阅管理 / 出站节点 / 目标分流 / 终端分流 / 链式代理 / 共享网络 / DNS 设置 / 内核设置。
+// 面板设置 / 订阅管理 / 出站节点 / 目标分流 / 终端分流 / 链式代理 / 共享网络 / DNS 设置 / 内核设置 / 远程管理。
 // 每个页面指向 views/ 下自己的目录,页面只在自己的目录里实现;多个页面共用的视图组件放 views/shared/。
 // meta.endpoints 列出该页面要用到的接口;routes.test.ts 校验全部接口都有页面承接。
 import type { Component } from 'vue'
@@ -116,6 +116,10 @@ export const settingsRoutes: RouteRecordRaw[] = [
         'strictDevicesUpdate',
         'strictDevicesAction',
         'strictDevicesConnections',
+        'strictCheckScope',
+        'strictCheckStart',
+        'strictCheckRead',
+        'strictCheckCancel',
       ],
     },
   },
@@ -176,6 +180,17 @@ export const settingsRoutes: RouteRecordRaw[] = [
         'probeSettingsGet',
         'probeSettingsPut',
       ],
+    },
+  },
+  {
+    path: 'remote',
+    name: 'settings-remote',
+    component: () => import('@/views/settings/remote/RemoteSettingsView.vue'),
+    meta: {
+      title: '远程管理',
+      nav: 'settings',
+      covers: '16.1 设置页签；手机规范 2.1 独立管理扩展适配说明',
+      endpoints: [],
     },
   },
 ]

@@ -35,6 +35,7 @@ type fetchResult struct {
 	ok      bool
 	err     string
 	traffic *model.SubscriptionTraffic
+	usage   bool // 响应给出了上传与下载两项用量
 }
 
 // fetchAll 并发拉取(上限 maxConcurrentFetch)并按链接顺序返回结果。
@@ -87,7 +88,8 @@ func (svc *Service) fetchVia(ctx context.Context, u, ua string, verifyTLS bool, 
 	if _, rerr := data.read(); rerr != nil {
 		return fetchResult{err: fmt.Sprintf("内容无法识别：%s", rerr)}
 	}
-	return fetchResult{data: data, ok: true, traffic: parseUserInfo(hdr)}
+	traffic, usage := parseUserInfo(hdr)
+	return fetchResult{data: data, ok: true, traffic: traffic, usage: usage}
 }
 
 // 拉取失败的几类原因;只用来归类,原文从不进接口、日志与缓存。
@@ -237,13 +239,14 @@ func isIntranetOrLocal(u string) bool {
 }
 
 // parseUserInfo 读取 subscription-userinfo 响应头(upload/download/total/expire)。
-func parseUserInfo(hdr http.Header) *model.SubscriptionTraffic {
+// usage 表示上传与下载两项都给出了;缺任一项时流量信息里的 0 不代表实际用量。
+func parseUserInfo(hdr http.Header) (t *model.SubscriptionTraffic, usage bool) {
 	raw := hdr.Get("subscription-userinfo")
 	if raw == "" {
-		return nil
+		return nil, false
 	}
-	t := &model.SubscriptionTraffic{}
-	seen := false
+	t = &model.SubscriptionTraffic{}
+	seen, up, down := false, false, false
 	for _, part := range strings.Split(raw, ";") {
 		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
 		if !ok {
@@ -256,10 +259,10 @@ func parseUserInfo(hdr http.Header) *model.SubscriptionTraffic {
 		switch strings.ToLower(strings.TrimSpace(k)) {
 		case "upload":
 			t.UploadBytes = n
-			seen = true
+			seen, up = true, true
 		case "download":
 			t.DownloadBytes = n
-			seen = true
+			seen, down = true, true
 		case "total":
 			t.TotalBytes = n
 			seen = true
@@ -272,7 +275,7 @@ func parseUserInfo(hdr http.Header) *model.SubscriptionTraffic {
 		}
 	}
 	if !seen {
-		return nil
+		return nil, false
 	}
-	return t
+	return t, up && down
 }

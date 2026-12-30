@@ -27,7 +27,7 @@ import (
 //   - 上游内核的扩展能力全部为 false,面板照常工作。
 
 // configCaps 影响生成配置的能力。
-var configCaps = []model.KernelCapability{model.CapExpectedStatus, model.CapDirectAnswer, model.CapPassMark, model.CapForceSource}
+var configCaps = []model.KernelCapability{model.CapExpectedStatus, model.CapDirectAnswer, model.CapPassMark, model.CapForceSource, model.CapExactUID}
 
 // capsKeep capabilities.json 最多记几个内核文件。
 const capsKeep = 4

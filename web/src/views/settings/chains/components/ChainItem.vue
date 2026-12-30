@@ -5,10 +5,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowRight, Gauge, Pencil, Trash2, X } from '@lucide/vue'
+import { ArrowRight, Gauge, Pencil, Trash2 } from '@lucide/vue'
 import type { Chain, NodeProbe } from '@/api'
 import { MemberRefLabel, ProbeTag, formatDateTime, formatRelative, refKey, useNow } from '@/views/shared'
 import CopyHelp from '@/views/shared/CopyHelp.vue'
+import { DeleteErrorNotice } from '@/views/shared'
 import LineMark from '@/views/shared/LineMark.vue'
 import { markFromLine } from '@/views/shared/marks'
 import { DISABLE_DETAIL } from './chainForm'
@@ -111,25 +112,19 @@ function onSwitch(ev: Event) {
         <span v-else class="wf-muted">还没有测速</span>
       </dd>
     </dl>
-    <div v-if="deleteError" class="wf-banner wf-banner--danger chain__error" role="alert">
-      <div class="chain__error-text">
-        <p>删除失败：{{ deleteError.message }}</p>
-        <ul v-if="deleteError.referrers.length" class="chain__refs" aria-label="仍在引用这条链的设置">
-          <li v-for="(r, i) in deleteError.referrers" :key="i">
-            <RouterLink v-if="referrerRoute(r)" :to="{ name: referrerRoute(r) }">{{ describeReferrer(r) }}</RouterLink>
-            <template v-else>{{ describeReferrer(r) }}</template>
-          </li>
-        </ul>
-      </div>
-      <button
-        type="button"
-        class="wf-btn wf-btn--ghost wf-btn--icon wf-btn--sm"
-        aria-label="关闭这条提示"
-        @click="$emit('dismissError')"
-      >
-        <X :size="14" aria-hidden="true" />
-      </button>
-    </div>
+    <DeleteErrorNotice
+      v-if="deleteError"
+      class="chain__error"
+      :message="deleteError.message"
+      @dismiss="$emit('dismissError')"
+    >
+      <ul v-if="deleteError.referrers.length" class="chain__refs" aria-label="仍在引用这条链的设置">
+        <li v-for="(r, i) in deleteError.referrers" :key="i">
+          <RouterLink v-if="referrerRoute(r)" :to="{ name: referrerRoute(r) }">{{ describeReferrer(r) }}</RouterLink>
+          <template v-else>{{ describeReferrer(r) }}</template>
+        </li>
+      </ul>
+    </DeleteErrorNotice>
   </article>
 </template>
 
@@ -254,19 +249,6 @@ function onSwitch(ev: Event) {
 
 .chain__reason {
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.chain__error {
-  align-items: flex-start;
-}
-
-.chain__error-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--wf-space-1);
   overflow-wrap: anywhere;
 }
 

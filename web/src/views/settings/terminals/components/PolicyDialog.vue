@@ -1,10 +1,13 @@
 <!-- 新增 / 编辑终端策略:名称、启用、识别条件(IP / 网段、MAC、主机名)、动作与出口;提交交给页面执行,失败原因显示在对话框里;有未保存的修改时关闭前先确认,保存中不关闭。 -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
+import { computed, reactive, ref, useId, watch } from 'vue'
 import WfDialog from '@/components/WfDialog.vue'
-import { api, terminalModeValues, type LanClient, type MemberRef, type TerminalMode, type TerminalPolicy } from '@/api'
+import type { Resource } from '@/composables/useResource'
+import { terminalModeValues, type LanClient, type MemberRef, type TerminalMode, type TerminalPolicy } from '@/api'
 import { terminalMode } from '@/styles/semantic'
 import {
+  NameField,
+  ReadErrorBlock,
   ChoiceCards,
   GuideHint,
   LinesInput,
@@ -25,6 +28,7 @@ const props = defineProps<{
   policy?: TerminalPolicy
   /** 新增时预填的内容(从局域网终端表发起)。 */
   prefill?: PolicyPrefill
+  clients: Resource<LanClient[]>
   saving: boolean
   /** 上一次提交失败的原因。 */
   error?: string
@@ -59,18 +63,11 @@ const modeOptions = terminalModeValues.map((m) => ({
 }))
 /** 点过提交后才显示必填类错误;逐行格式错误由 LinesInput 随输入显示。 */
 const tried = ref(false)
-const clients = ref<Pick<LanClient, 'ip' | 'mac'>[]>([])
 const showIpv4 = computed(() => ipv4OnlyHint(form.ips, form.macs))
-const swapMac = computed(() => replaceableMac(form.ips, form.macs, clients.value))
-onMounted(() => {
-  void api.lanClients().then(
-    (page) => {
-      clients.value = page
-    },
-    () => {
-      clients.value = []
-    },
-  )
+const swapMac = computed(() => {
+  const { data, loading, error, stale } = props.clients
+  if (loading.value || stale.value || error.value || !data.value) return undefined
+  return replaceableMac(form.ips, form.macs, data.value)
 })
 
 function useMac() {
@@ -151,20 +148,7 @@ function submit() {
     <form :id="formId" class="policy-form" novalidate @submit.prevent="submit">
       <p v-if="prefill?.note" class="wf-banner">{{ prefill.note }}</p>
 
-      <div class="wf-field">
-        <label :for="nameId" class="wf-field__label">名称</label>
-        <input
-          :id="nameId"
-          v-model="form.name"
-          type="text"
-          class="wf-input"
-          autocomplete="off"
-          autofocus
-          :aria-invalid="nameError ? 'true' : undefined"
-          :aria-describedby="nameError ? `${nameId}-error` : undefined"
-        />
-        <p v-if="nameError" :id="`${nameId}-error`" class="wf-field__error">{{ nameError }}</p>
-      </div>
+      <NameField :id="nameId" v-model="form.name" :error="nameError" autofocus />
       <SwitchRow v-model="form.enabled" title="启用" description="停用的策略保留在列表里，但不参与匹配。" />
 
       <fieldset class="policy-form__group">
@@ -203,7 +187,16 @@ function submit() {
           <span>只匹配 IPv4。IPv6 流量不走这条。</span>
           <button v-if="swapMac" type="button" class="wf-btn wf-btn--sm" @click="useMac">改为网卡地址</button>
         </p>
-        <GuideHint topic="terminal-hostname"> 按 IP 或网卡地址写。 </GuideHint>
+        <ReadErrorBlock
+          v-if="showIpv4 && clients.error.value"
+          :error="clients.error.value"
+          :retry-in-ms="clients.retryInMs.value"
+          compact
+          @retry="clients.reload()"
+        >
+          <p>局域网终端未更新。可手动填写网卡地址。</p>
+        </ReadErrorBlock>
+        <GuideHint topic="terminal-hostname">旁路由往往拿不到主机名。按 IP 或网卡地址写。</GuideHint>
         <p v-if="tried && noCondition" class="wf-field__error" role="alert">至少填一条识别条件。</p>
         <p v-else-if="tried && badLines" class="wf-field__error" role="alert">有格式不对的行，请按上面的提示修改。</p>
         <p v-else-if="fields?.exact('match')" class="wf-field__error" role="alert">{{ fields.exact('match') }}</p>

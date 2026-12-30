@@ -1,6 +1,6 @@
 <!-- 设置页布局(契约文件:改动需同步 contracts.lock):顶部页签 + 子页面。页签来自 router/routes.ts 的 settingsNav。 -->
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { settingsNav } from '@/router/routes'
 
@@ -18,11 +18,11 @@ function markEdges() {
   el.dataset.moreRight = moreRight ? '1' : '0'
 }
 
-function alignCurrent() {
+function alignCurrent(scrollPage = true) {
   const el = nav.value
   const current = el?.querySelector<HTMLElement>('.router-link-active')
   if (!el || !current) return
-  current.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  if (scrollPage) current.scrollIntoView({ inline: 'nearest', block: 'nearest' })
   let view = el.getBoundingClientRect()
   const place = current.getBoundingClientRect()
   if (place.width > 0 && (place.left < view.left - 1 || place.right > view.right + 1)) {
@@ -48,7 +48,29 @@ async function reveal() {
   markEdges()
 }
 
-onMounted(reveal)
+// 改变窗口大小或字体后只调整页签，保留当前表单的纵向位置。
+function onResize() {
+  alignCurrent(false)
+  markEdges()
+}
+
+let observer: ResizeObserver | undefined
+onMounted(() => {
+  void reveal()
+  const el = nav.value
+  if (el && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(onResize)
+    // 末尾的弹性留白让内容区宽度保持不变，页签可见范围取决于边框盒。
+    observer.observe(el, { box: 'border-box' })
+    for (const tab of el.querySelectorAll('.settings__tab')) observer.observe(tab)
+  } else {
+    window.addEventListener('resize', onResize)
+  }
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  window.removeEventListener('resize', onResize)
+})
 watch(() => route.name, reveal)
 </script>
 
@@ -100,6 +122,8 @@ watch(() => route.name, reveal)
 
 .settings__tab {
   flex: none;
+  display: flex;
+  align-items: center;
   scroll-snap-align: start;
   padding: var(--wf-space-2) var(--wf-space-3);
   color: var(--wf-text-2);

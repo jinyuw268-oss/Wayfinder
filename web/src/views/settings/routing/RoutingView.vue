@@ -339,7 +339,7 @@ const sourceId = `${uid}-source`
               <p v-if="whitelistNeeds" :id="entryModeErrorId" class="wf-field__error" role="alert">
                 先开启 {{ whitelistNeeds }}。否则在入口被放行。
                 <CopyHelp
-                  text="不先开 FakeIP 和 DNS 劫持，按域名走代理的网站拿不到地址，在入口就被放行，不会进内核。"
+                  text="请先开 FakeIP 和 DNS 劫持。否则按域名代理的网站拿不到地址。流量会在入口放行，不进内核。"
                 />
                 <RouterLink :to="{ name: 'settings-dns' }">DNS 设置</RouterLink>
               </p>
@@ -357,7 +357,7 @@ const sourceId = `${uid}-source`
                 v-model="form.directBypassKernel"
                 title="直连不进内核"
                 description="直连的目标在入口直接放行。"
-                help="被判为直连的目标在透明代理入口放行，不再经过内核。"
+                help="直连目标在透明代理入口放行。不再经过内核。"
                 :disabled="locked"
               />
             </div>
@@ -369,7 +369,7 @@ const sourceId = `${uid}-source`
                 <Plus :size="16" aria-hidden="true" />新增条目
               </button>
             </template>
-            <GuideHint topic="ai-region"> 地区受限的条目另选组。 </GuideHint>
+            <GuideHint topic="ai-region"> 地区受限时，选按地区筛过的组。 </GuideHint>
             <ReorderList
               v-if="form.entries.length"
               :items="form.entries"

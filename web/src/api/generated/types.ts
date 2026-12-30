@@ -557,9 +557,10 @@ export interface KernelBuild {
  * - `direct_answer`:直连应答在回复前写入放行集
  * - `pass_mark`:透明代理规则识别放行位
  * - `force_source`:直连不进内核时,出口或拒绝策略的来源仍进内核
+ * - `exact_uid`:本机输出逐个匹配两个专用服务账户
  */
-export type KernelCapability = 'hot_replace_outbounds' | 'probe_queue' | 'memory_rss' | 'expected_status' | 'http_probe' | 'direct_answer' | 'pass_mark' | 'force_source'
-export const kernelCapabilityValues: readonly KernelCapability[] = ['hot_replace_outbounds', 'probe_queue', 'memory_rss', 'expected_status', 'http_probe', 'direct_answer', 'pass_mark', 'force_source'] as const
+export type KernelCapability = 'hot_replace_outbounds' | 'probe_queue' | 'memory_rss' | 'expected_status' | 'http_probe' | 'direct_answer' | 'pass_mark' | 'force_source' | 'exact_uid'
+export const kernelCapabilityValues: readonly KernelCapability[] = ['hot_replace_outbounds', 'probe_queue', 'memory_rss', 'expected_status', 'http_probe', 'direct_answer', 'pass_mark', 'force_source', 'exact_uid'] as const
 
 /** 当前设置生成的内核配置(已抹去密钥、密码、订阅地址等敏感值)。 */
 export interface KernelConfigPreview {
@@ -1336,20 +1337,75 @@ export type StreamMessageType = 'data' | 'error'
 export const streamMessageTypeValues: readonly StreamMessageType[] = ['data', 'error'] as const
 
 export interface StrictActionRequest {
+  pair?: StrictPairProposal
+  generation?: number
   action: StrictDeviceAction
   /** 只供 release；必须逐字为当前设备 MAC。 */
   confirm?: string
 }
 
+export interface StrictCheckObservation {
+  id: string
+  source: string
+  status: string
+  observedAt: string
+  reason: string
+  observed?: unknown
+  expected?: unknown
+}
+
+export interface StrictCheckReport {
+  format: string
+  version: number
+  runId: string
+  targetId: string
+  startedAt: string
+  completedAt: string
+  environment: string
+  observations: StrictCheckObservation[]
+}
+
+export interface StrictCheckResponse {
+  run: StrictCheckRun
+  state: string
+  networkVerdict: string
+  terminalCorrelated: boolean
+  gateway?: StrictCheckReport
+  terminal?: StrictCheckReport
+  external?: StrictCheckReport
+}
+
+/**
+ * contains only public round metadata, not a credential. The independent
+ * Worker value allows a local asynchronous worker to finish exactly this job.
+ */
+export interface StrictCheckRun {
+  runId: string
+  targetId: string
+  startedAt: string
+  deadline: string
+  environment: string
+}
+
+export interface StrictCheckScope {
+  review: string
+  device: string
+  node: string
+  service: string
+  compareOnly: boolean
+  windowSeconds: number
+}
+
 /** 保存设备的期望配置；启动后仍须独立检查出口，才能打开放行。 */
 export interface StrictDevice {
+  failover?: StrictPairPlan
   config: StrictDeviceInput
   id: string
   paused: boolean
 }
 
-export type StrictDeviceAction = 'pause' | 'resume' | 'check' | 'release'
-export const strictDeviceActionValues: readonly StrictDeviceAction[] = ['pause', 'resume', 'check', 'release'] as const
+export type StrictDeviceAction = 'pause' | 'resume' | 'check' | 'release' | 'pairReview' | 'pairWithdraw' | 'pairLeave' | 'pairReturn'
+export const strictDeviceActionValues: readonly StrictDeviceAction[] = ['pause', 'resume', 'check', 'release', 'pairReview', 'pairWithdraw', 'pairLeave', 'pairReturn'] as const
 
 /** 不在运行中更换设备身份或网关；这类变更须先显式解除旧保护。 */
 export interface StrictDeviceChange {
@@ -1382,6 +1438,7 @@ export interface StrictDeviceInput {
 }
 
 export interface StrictDeviceList {
+  pairReview?: boolean
   supported: boolean
   guardHealthy: boolean
   message?: string
@@ -1392,6 +1449,8 @@ export type StrictDeviceState = 'blocked' | 'ready' | 'paused' | 'guardOnly'
 export const strictDeviceStateValues: readonly StrictDeviceState[] = ['blocked', 'ready', 'paused', 'guardOnly'] as const
 
 export interface StrictDeviceStatus {
+  domainStats?: StrictDomainStats
+  failover?: StrictPairStatus
   device: StrictDevice
   state: StrictDeviceState
   residentGuard: boolean
@@ -1403,9 +1462,82 @@ export interface StrictDeviceStatus {
   exitIP?: string
 }
 
+export interface StrictDomainHit {
+  ruleId: number
+  count: number
+  lastHit: string
+}
+
+export interface StrictDomainStats {
+  total: number
+  hits: StrictDomainHit[]
+}
+
 /** 加严独立内核的服务端身份校验。 */
 export type StrictKeyCheck = 'verify' | 'pinned'
 export const strictKeyCheckValues: readonly StrictKeyCheck[] = ['verify', 'pinned'] as const
+
+export interface StrictPairEvent {
+  at: string
+  before: string
+  after: string
+  reason: string
+  retest: string
+  blockedMillis: number
+  reconnect: boolean
+}
+
+/**
+ * is independently approved inventory, not a node name or a measured exit.
+ * Seal is the SHA-256 of the exact immutable node definition; Instance changes on replacement.
+ */
+export interface StrictPairPath {
+  node: string
+  instance: number
+  seal: string
+  protocol: string
+  serverIPv4: string
+  port: number
+}
+
+/** The zero value has no on-disk representation and retains the old single-exit path. */
+export interface StrictPairPlan {
+  version: number
+  generation: number
+  approvedIPv4: string
+  fixedTarget: string
+  primary: StrictPairPath
+  standby: StrictPairPath
+  autoReturn?: boolean
+  failures?: number
+  recoveries?: number
+  stableSeconds?: number
+}
+
+/** A proposal cannot supply the inventory seal, process approval or an observed verdict. */
+export interface StrictPairProposal {
+  primary: string
+  standby: string
+  primaryPort: number
+  standbyPort: number
+  approvedIPv4: string
+  autoReturn: boolean
+  failures: number
+  recoveries: number
+  stableSeconds: number
+}
+
+export interface StrictPairStatus {
+  events?: StrictPairEvent[]
+  before: string
+  after: string
+  active: string
+  reason: string
+  retest: string
+  blocked: boolean
+  blockedMillis: number
+  priorConnectionsMayBreak: boolean
+}
 
 /** 本地导入:把一段内容(节点链接、订阅文本或配置文件内容)存成内联订阅。 */
 export interface SubscriptionImport {
@@ -1452,6 +1584,8 @@ export interface SubscriptionStatus {
   /** 连续刷新失败的次数,成功后清零。0 省略。次数记在订阅缓存里,组装视图时写入。 */
   failCount?: number
   traffic?: SubscriptionTraffic
+  /** 最近一次成功刷新的响应没有给出上传与下载两项用量,这时 Traffic 里的两项不代表实际用量。 */
+  usageMissing?: boolean
 }
 
 /** 订阅提供方给出的流量与到期信息。 */
