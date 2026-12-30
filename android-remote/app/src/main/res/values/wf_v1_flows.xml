@@ -2,8 +2,8 @@
 <resources>
     <string name="wf_v1f_expired">邀请或核对码已过期</string>
     <string name="wf_v1f_expired_explain">停止使用此邀请。请让本地管理员重新生成一次性二维码。</string>
-    <string name="wf_v1f_scan_title">扫描可信面板或管理手机的邀请</string>
-    <string name="wf_v1f_scan_help">相机只用于读取一次性邀请。扫码不会建立授权，也不会自动打开浏览器。</string>
+    <string name="wf_v1f_scan_title">扫描一次性配对二维码</string>
+    <string name="wf_v1f_scan_help">首次绑定，请让管理员在寻路本机管理页打开「手机和权限」，填写「授权对象」，点「生成一次性邀请」。用这台手机拍下页面上的二维码。只有文字邀请码时，请选「手工接入」。\n\n挂失换机时，也可让获准的管理手机点「当面显示邀请」，出示只读配对二维码。\n\n相机只用于读取一次性邀请。扫码不会建立授权，也不会自动打开浏览器。</string>
     <string name="wf_v1f_identity_title">核对服务身份</string>
     <string name="wf_v1f_identity_help">请与可信本地面板逐项对照。不认识目标，或指纹不相同，请取消。</string>
     <string name="wf_v1f_origin">管理服务域名</string>

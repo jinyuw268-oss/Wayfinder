@@ -6,6 +6,7 @@ import android.util.JsonToken
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import java.io.StringReader
@@ -35,11 +36,21 @@ internal fun decodePairQr(bitmap:Bitmap):String{
     try{
         image.getPixels(argb,0,image.width,0,0,image.width,image.height)
         val source=RGBLuminanceSource(image.width,image.height,argb)
-        val input=BinaryBitmap(HybridBinarizer(source))
-        return QRCodeReader().decode(input,mapOf(DecodeHintType.TRY_HARDER to true,DecodeHintType.CHARACTER_SET to "UTF-8")).text
+        return readPairQrImage(BinaryBitmap(HybridBinarizer(source)))
     } finally {
         argb.fill(0)
         if(image!==bitmap)image.recycle()
+    }
+}
+
+internal fun readPairQrImage(image: BinaryBitmap): String {
+    val reader = QRCodeReader()
+    val hints = mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.CHARACTER_SET to "UTF-8")
+    return try {
+        reader.decode(image, hints).text
+    } catch (_: ReaderException) {
+        // On a clean, unrotated image the finder can miss a valid grid. Sample that same image directly.
+        reader.decode(image, hints + (DecodeHintType.PURE_BARCODE to true)).text
     }
 }
 
