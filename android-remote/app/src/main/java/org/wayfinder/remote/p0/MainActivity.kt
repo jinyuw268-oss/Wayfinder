@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -159,21 +160,18 @@ class MainActivity : ComponentActivity() {
     // ActivityResult contracts. An uncorrelated legacy result cannot save.
     @Suppress("unused")
     private val legacyDiagnosticPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { _ -> }
-    private val cameraQr=registerForActivityResult(ActivityResultContracts.TakePicture()){ taken->
-        if (!consumeCapture(SetupCapture.CAMERA)) {
-            QrCapture.discard(this)
-            return@registerForActivityResult
-        }
-        if (taken && !busy && productPairSheet) {
-            val photo = QrCapture.file(this)
-            readQrBitmap {
-                try { decodeQrImage(ImageDecoder.createSource(photo)) } finally { photo.delete() }
-            }
-        } else {
-            QrCapture.discard(this)
-            if (!taken && productPairSheet) productCaptureIssue = ProductCaptureIssue.CANCELED
-        }
-    }
+    private val qrScan = LiveQrScan(
+        this, { setupOwner },
+        current = {
+            !busy && !background && !isDestroyed && !isFinishing &&
+                productPairSheet && !productLocked && !needsUnbind && setup.step == null
+        },
+        parse = { scannedPairCode(it, true, Instant.now()) },
+        accept = ::presentScannedCode,
+        report = { issue -> productCaptureIssue = issue },
+        pickPhoto = { dispatchConnection(ConnectionIntent.PHOTO) },
+        dismiss = ::closeProductPairSheet,
+    )
     private val photoQr = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { path ->
         if (!consumeCapture(SetupCapture.PHOTO) || !productPairSheet) return@registerForActivityResult
         when {
@@ -194,7 +192,7 @@ class MainActivity : ComponentActivity() {
         status = getString(R.string.wf_host_signed_out)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // A recreated activity may still receive the camera result; a fresh start has none.
-        if (savedInstanceState == null) QrCapture.discard(this)
+        discardLegacyPairingPhoto(this)
         productLocked = appLock.locked()
         needsUnbind = connectionPrefs.getBoolean("needsUnbind", false)
         if (needsUnbind) refusal = FailureKind.REVOKED
@@ -222,7 +220,15 @@ class MainActivity : ComponentActivity() {
         productWelcome=Runtime.session==null && !persistedBinding && loginDraft==null && !needsUnbind
         observeWorkspace()
         observeSetup()
-        setContent { WayfinderScreen(screen.value) }
+        setContent {
+            val scan = qrScan.request
+            val blocked = scan != null &&
+                (!productPairSheet || productLocked || needsUnbind || setupOwner.presentation != null)
+            if (blocked) LaunchedEffect(scan) {
+                if (scan === qrScan.request) closeProductPairSheet()
+            }
+            WayfinderScreen(screen.value, if (blocked) null else scan)
+        }
         process(intent)
     }
 
@@ -362,7 +368,7 @@ class MainActivity : ComponentActivity() {
                 ProductWorkspaceIntent.Configure -> openProductSetup(false)
                 ProductWorkspaceIntent.Scan, ProductWorkspaceIntent.Photo -> {
                     openProductPairSheet()
-                    if (intent == ProductWorkspaceIntent.Scan) startCameraPairing() else pickProductPairPhoto()
+                    if (intent == ProductWorkspaceIntent.Scan) qrScan.start() else pickProductPairPhoto()
                 }
                 ProductWorkspaceIntent.Recover -> openProductSetup(true)
                 ProductWorkspaceIntent.ReturnToBinding -> {
@@ -1408,6 +1414,7 @@ class MainActivity : ComponentActivity() {
 
     private fun closeProductPairSheet() {
         productPairReadGeneration++
+        qrScan.cancel()
         setupOwner.capture = null
         productPairSheet = false
         productCaptureIssue = null
@@ -1488,10 +1495,13 @@ class MainActivity : ComponentActivity() {
             ConnectionIntent.UNBIND -> unbind()
             ConnectionIntent.SAVE -> saveBinding()
             ConnectionIntent.RESTORE -> restoreBinding()
-            ConnectionIntent.SCAN -> openProductPairSheet()
+            ConnectionIntent.SCAN -> {
+                openProductPairSheet()
+                if (pairReceipt == null && scannedQr == null && !connectionRules().pending) qrScan.start()
+            }
             ConnectionIntent.CAMERA -> {
                 productCaptureIssue = null
-                startCameraPairing()
+                qrScan.start()
             }
             ConnectionIntent.PHOTO -> pickProductPairPhoto()
             ConnectionIntent.SETTINGS -> productCaptureIssue = openProductCameraSettings(this)
@@ -1522,6 +1532,7 @@ class MainActivity : ComponentActivity() {
                 if (pairReceipt == null) {
                     scannedQr = null
                     productCaptureIssue = null
+                    qrScan.start()
                 }
             }
             WfPairIntent.CONFIRM_IDENTITY -> scannedQr?.let(::acceptQr)
@@ -1546,21 +1557,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startCameraPairing() {
-        if (!productPairSheet || busy || background || productLocked || setupOwner.capture != null) return
-        setupOwner.capture = SetupCapture.CAMERA
-        try { cameraQr.launch(QrCapture.prepare(this)) }
-        catch (error: Exception) {
-            QrCapture.discard(this)
-            setupOwner.capture = null
-            productCaptureIssue = productCaptureFailure(error)
-        }
-    }
-
     private fun consumeCapture(kind: SetupCapture): Boolean {
-        if (setupOwner.capture != kind || productLocked || needsUnbind || setup.step != null) return false
+        if (setupOwner.capture != kind) return false
         setupOwner.capture = null
-        return true
+        return !productLocked && !needsUnbind && setup.step == null
     }
 
     private fun beginTrustedSetup(locator: SetupLocator) {
@@ -1755,6 +1755,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        qrScan.resume()
         checkBrowserReturn()
     }
 
@@ -1772,6 +1773,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         background=true
         foregroundVisible = false
+        if (!isChangingConfigurations && qrScan.request != null) closeProductPairSheet()
         defaultPath.stop(keepBrowserPath = setup.awaitingBrowser)
         // A pairing import returns to its own sheet instead.
         Runtime.recheckOnReturn = productAuthority != null && !productPairSheet && setup.step == null
@@ -2810,38 +2812,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun presentScannedCode(code: ScannedPairCode) {
+        when (code) {
+            is ScannedPairCode.Address -> beginTrustedSetup(code.locator)
+            is ScannedPairCode.Invitation -> {
+                if (productWelcome) openProductSetup(false)
+                scannedQr = code.pairing
+                productCaptureIssue = null
+                status = getString(R.string.wf_workspace_pair_loaded)
+            }
+        }
+    }
+
     private fun readQrBitmap(load:()->Bitmap) {
         if(busy) return
         val e=Runtime.epoch.get()
         val pairRead = productPairReadGeneration
-        fun canPresent() = !background &&
-            productPairSheet && productPairReadGeneration == pairRead
+        // Start this guard after returning from the picker, which intentionally leaves the app.
+        val foreground = foregroundEpoch.get()
+        fun canPresent() = !background && !isFinishing && !isDestroyed && foregroundEpoch.get() == foreground &&
+            productPairSheet && productPairReadGeneration == pairRead &&
+                !productLocked && !needsUnbind && setup.step == null
         scannedQr=null
         busy=true
         Runtime.io.execute {
+            var failure = ProductCaptureIssue.PHOTO_UNAVAILABLE
             try {
                 val bitmap=load()
+                failure = ProductCaptureIssue.INVALID
                 val text = try { decodePairQr(bitmap) } finally { bitmap.recycle() }
-                val locator = SetupLocator.parse(text)
-                val data = if (locator == null) parseQrPairing(text, Instant.now()) else null
+                failure = ProductCaptureIssue.OTHER_CODE
+                val code = scannedPairCode(text, true, Instant.now())
                 show(e) {
-                    if (canPresent()) {
-                        if (locator != null) {
-                            beginTrustedSetup(locator)
-                            return@show
-                        }
-                        if (productWelcome) openProductSetup(false)
-                        scannedQr = data
-                        productCaptureIssue = null
-                        status = getString(R.string.wf_workspace_pair_loaded)
-                    }
+                    if (canPresent()) presentScannedCode(code)
                 }
             } catch (error: Exception) {
-                val issue = productCaptureReadFailure(error)
+                val issue = productCaptureReadFailure(error, failure)
                 show(e) {
-                    if (canPresent()) {
-                        productCaptureIssue = issue
-                    }
+                    if (canPresent()) productCaptureIssue = issue
                 }
             }
         }

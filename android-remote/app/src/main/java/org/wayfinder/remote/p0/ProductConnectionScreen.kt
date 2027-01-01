@@ -112,7 +112,7 @@ internal fun PairCapture(view: ConnectionDisplay, events: ConnectionEvents) {
         onPhoto = { events.send(ConnectionIntent.PHOTO) },
         onSettings = { events.send(ConnectionIntent.SETTINGS) },
         onManual = { events.send(ConnectionIntent.MANUAL) },
-        close = close, loggedIn = rules.signedIn)
+        close = close)
 }
 
 @Composable

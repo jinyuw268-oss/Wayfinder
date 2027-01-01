@@ -3,7 +3,7 @@
     <string name="wf_v1_brand">寻路</string>
     <string name="wf_v1_manage">远程管理家里的 OpenWrt</string>
     <string name="wf_v1_welcome">绑定这台管理手机</string>
-    <string name="wf_v1_welcome_explain">连上家里的 Wi-Fi，在旁路由的寻路面板点「绑定管理手机」。用系统相机拍下二维码，寻路读完会删除临时照片。</string>
+    <string name="wf_v1_welcome_explain">连上家里的 Wi-Fi，在寻路面板点「绑定管理手机」。允许使用相机后，对准二维码即可自动识别。</string>
     <string name="wf_v1_scan">扫码绑定</string>
     <string name="wf_v1_recovery">恢复管理权限</string>
     <string name="wf_v1_help">查看接入说明</string>

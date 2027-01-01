@@ -27,26 +27,28 @@ internal fun ProductPairTrigger(open: Boolean, waiting: Boolean, busy: Boolean, 
 internal fun ProductCaptureEntry(
     issue: ProductCaptureIssue?, busy: Boolean,
     onCamera: () -> Unit, onPhoto: () -> Unit, onSettings: () -> Unit,
-    onManual: () -> Unit, close: () -> Unit, loggedIn: Boolean,
+    onManual: () -> Unit, close: () -> Unit,
 ) {
+    val preferPhoto = issue == ProductCaptureIssue.NO_HANDLER || issue == ProductCaptureIssue.RESTRICTED ||
+        issue == ProductCaptureIssue.SETTINGS_UNAVAILABLE
     WfReviewSheet(
         title = R.string.wf_v1f_scan_title, close = close, busy = busy,
         step = issue?.explanation ?: R.string.wf_v1f_scan_title,
         actions = {
-            WfAction(R.string.wf_access_open_camera, busy = busy, onClick = onCamera)
+            if (preferPhoto) WfAction(R.string.wf_access_open_photo, busy = busy, onClick = onPhoto)
+            else WfAction(R.string.wf_access_open_camera, busy = busy, onClick = onCamera)
             WfAction(R.string.wf_v1f_back, primary = false, onClick = wfReviewDismiss(close))
         },
     ) {
         if (issue != null) WfSectionTitle(issue.explanation, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        Text(stringResource(R.string.wf_v1f_scan_help))
-        Text(stringResource(R.string.wf_access_privacy))
-        if (issue == ProductCaptureIssue.NO_HANDLER || issue == ProductCaptureIssue.RESTRICTED ||
+        if (issue == ProductCaptureIssue.RESTRICTED ||
             issue == ProductCaptureIssue.UNAVAILABLE || issue == ProductCaptureIssue.SETTINGS_UNAVAILABLE)
             WfAction(R.string.wf_access_open_settings, primary = false, busy = busy, onClick = onSettings)
-        WfAction(R.string.wf_access_open_photo, primary = false, busy = busy, onClick = onPhoto)
-        if (issue != null) {
-            Text(stringResource(if (loggedIn) R.string.wf_access_manual_in else R.string.wf_access_manual_out))
+        if (!preferPhoto) WfAction(R.string.wf_access_open_photo, primary = false, busy = busy, onClick = onPhoto)
+        else if (issue != ProductCaptureIssue.NO_HANDLER)
+            WfAction(R.string.wf_access_open_camera, primary = false, busy = busy, onClick = onCamera)
+        Text(stringResource(R.string.wf_access_privacy))
+        if (issue == ProductCaptureIssue.EXPIRED || issue == ProductCaptureIssue.OTHER_CODE)
             WfAction(R.string.wf_access_manual, primary = false, busy = busy, onClick = onManual)
-        }
     }
 }

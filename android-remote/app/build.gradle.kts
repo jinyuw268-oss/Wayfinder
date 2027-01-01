@@ -66,8 +66,8 @@ android {
         manifestPlaceholders["wayfinderLabel"] = "寻路"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10002
-        versionName = "1.0.0-rc03"
+        versionCode = 10003
+        versionName = "1.0.0-rc04"
     }
     buildTypes.getByName("release") {
         isDebuggable = false

@@ -3,8 +3,6 @@ package org.wayfinder.remote.p0
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.net.Uri
-import androidx.core.content.FileProvider
 import java.io.File
 
 /** Largest side the pairing QR reader accepts. */
@@ -24,21 +22,7 @@ internal fun decodeQrImage(source: ImageDecoder.Source): Bitmap = ImageDecoder.d
     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
 }
 
-/**
- * The full-size pairing photo the camera app writes. It stays in the private cache only until it
- * has been read, and the file name is fixed so that a leftover is always replaced or removed.
- */
-internal object QrCapture {
-    fun file(context: Context) = File(File(context.cacheDir, "pairing"), "capture.jpg")
-
-    fun prepare(context: Context): Uri {
-        val photo = file(context)
-        photo.parentFile?.mkdirs()
-        photo.delete()
-        return FileProvider.getUriForFile(context, context.packageName + ".pairing", photo)
-    }
-
-    fun discard(context: Context) {
-        file(context).delete()
-    }
+/** Clean up just the old camera cache on upgrade. Live scanning never writes a photo. */
+internal fun discardLegacyPairingPhoto(context: Context) {
+    File(context.cacheDir, "pairing/capture.jpg").delete()
 }

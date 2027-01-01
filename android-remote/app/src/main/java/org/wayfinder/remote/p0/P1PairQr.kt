@@ -3,12 +3,7 @@ package org.wayfinder.remote.p0
 import android.graphics.Bitmap
 import android.util.JsonReader
 import android.util.JsonToken
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.ReaderException
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
+import com.google.zxing.NotFoundException
 import java.io.StringReader
 import java.net.URI
 import java.time.Instant
@@ -29,28 +24,31 @@ internal class QrPairing(val binding:Binding,val invitation:String,val expires:I
     override fun toString():String="[private local pairing profile]"
 }
 
-internal fun decodePairQr(bitmap:Bitmap):String{
-    require(bitmap.width in 1..QR_IMAGE_LIMIT && bitmap.height in 1..QR_IMAGE_LIMIT)
-    val image=if(bitmap.config==Bitmap.Config.HARDWARE) requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888,false)) else bitmap
-    val argb=IntArray(image.width*image.height)
-    try{
-        image.getPixels(argb,0,image.width,0,0,image.width,image.height)
-        val source=RGBLuminanceSource(image.width,image.height,argb)
-        return readPairQrImage(BinaryBitmap(HybridBinarizer(source)))
+internal fun decodePairQr(bitmap: Bitmap): String {
+    val width = bitmap.width
+    val height = bitmap.height
+    require(width in 1..QR_IMAGE_LIMIT && height in 1..QR_IMAGE_LIMIT)
+    val image = if (bitmap.config == Bitmap.Config.HARDWARE)
+        requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false)) else bitmap
+    // Decode photo strips into the same luminance representation as a preview.
+    // Avoid retaining a second full-size ARGB copy alongside the source bitmap.
+    val argb = IntArray(width * minOf(height, 32))
+    val luma = ByteArray(width * height)
+    try {
+        for (top in 0 until height step 32) {
+            val rows = minOf(32, height - top)
+            image.getPixels(argb, 0, width, 0, top, width, rows)
+            for (i in 0 until rows * width) {
+                val pixel = argb[i]
+                val gray = (pixel ushr 16 and 255) + 2 * (pixel ushr 8 and 255) + (pixel and 255)
+                luma[top * width + i] = (gray ushr 2).toByte()
+            }
+        }
+        return decodeQrLuma(luma, width, height) ?: throw NotFoundException.getNotFoundInstance()
     } finally {
+        luma.fill(0)
         argb.fill(0)
-        if(image!==bitmap)image.recycle()
-    }
-}
-
-internal fun readPairQrImage(image: BinaryBitmap): String {
-    val reader = QRCodeReader()
-    val hints = mapOf(DecodeHintType.TRY_HARDER to true, DecodeHintType.CHARACTER_SET to "UTF-8")
-    return try {
-        reader.decode(image, hints).text
-    } catch (_: ReaderException) {
-        // On a clean, unrotated image the finder can miss a valid grid. Sample that same image directly.
-        reader.decode(image, hints + (DecodeHintType.PURE_BARCODE to true)).text
+        if (image !== bitmap) image.recycle()
     }
 }
 

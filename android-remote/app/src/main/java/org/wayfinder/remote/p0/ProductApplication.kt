@@ -39,7 +39,7 @@ internal class ProductScreen(
 )
 
 @Composable
-internal fun WayfinderScreen(screen: ProductScreen) {
+internal fun WayfinderScreen(screen: ProductScreen, scan: LiveQrRequest? = null) {
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
             key(screen.session) {
@@ -49,7 +49,9 @@ internal fun WayfinderScreen(screen: ProductScreen) {
                         dispatch(ProductWorkspaceIntent.SetReducedMotion(it))
                     }
                 }
-                CompositionLocalProvider(LocalWfV1MotionPreference provides motion) { screen.Workspace() }
+                CompositionLocalProvider(LocalWfV1MotionPreference provides motion) {
+                    if (scan != null) LiveQrScanScreen(scan, screen.appearance) else screen.Workspace()
+                }
             }
         }
     }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wf_setup_photo">从相册识别二维码</string>
-    <string name="wf_setup_photo_notice">从相册选图时，寻路会保留原图。</string>
+    <string name="wf_setup_photo_notice">二维码只在手机上识别。扫码不存照片，选图不改原图。</string>
     <string name="wf_setup_recover_help">旧手机丢失时，回到家里，扫描寻路面板上的「绑定管理手机」二维码。验证旁路由后，先撤销旧手机，再绑定这台手机。人在外地时，可使用之前启用的恢复方式。</string>
     <string name="wf_setup_scan_recovery">在家扫码找回</string>
     <string name="wf_setup_recover_other">使用旧手机或恢复包</string>

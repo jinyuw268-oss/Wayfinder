@@ -23,12 +23,12 @@
     <string name="wf_v1f_pair_error">未能完成绑定</string>
     <string name="wf_v1f_camera_denied">相机权限未获准。可以返回接入页，或在了解用途后重新扫码。</string>
     <string name="wf_v1f_camera_settings_help">相机权限不可再次请求。仅在你希望扫码时前往系统设置开启。</string>
-    <string name="wf_v1f_camera_canceled">已取消拍照，未读取二维码。可以重新扫码或返回。</string>
+    <string name="wf_v1f_camera_canceled">已取消扫码。可以重新扫码或返回。</string>
     <string name="wf_v1f_pin_bad">服务证书不符合已核对指纹。停止接入，不允许跳过检查。</string>
     <string name="wf_v1f_canceled">本次浏览器登录未完成，没有授予权限。</string>
     <string name="wf_v1f_refused">服务未批准本次接入。请让本地管理员检查邀请和权限。</string>
     <string name="wf_v1f_begin_scan">扫码绑定</string>
-    <string name="wf_v1f_camera_settings">打开系统相机权限设置</string>
+    <string name="wf_v1f_camera_settings">打开寻路权限设置</string>
     <string name="wf_v1f_check_approval">重新核对批准状态</string>
     <string name="wf_v1f_back">返回绑定页</string>
     <string name="wf_v1f_continue_login">在系统浏览器登录</string>

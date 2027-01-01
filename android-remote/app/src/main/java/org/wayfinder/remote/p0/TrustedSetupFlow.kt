@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class SetupCapture { CAMERA, PHOTO }
+internal enum class SetupCapture { CAMERA, LIVE, PHOTO }
 
 internal class TrustedSetupViewModel : ViewModel() {
     var presentation by mutableStateOf<SetupStep?>(null)

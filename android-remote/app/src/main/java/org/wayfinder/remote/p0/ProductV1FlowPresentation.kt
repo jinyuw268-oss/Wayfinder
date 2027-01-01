@@ -70,8 +70,7 @@ internal fun productBindingSurface(
     else -> ProductBindingSurface.CURRENT
 }
 
-// TakePicture delegates permission to another app. This process has
-// no CAMERA permission and cannot infer a denial from a canceled result.
+// Dismissing a scan and denying permission are distinct outcomes.
 internal fun productPairSheetState(qr: QrPairing?, receipt: PairReceipt?, canceled: Boolean): WfPairState = when {
     qr != null -> WfPairState.ReviewIdentity.from(qr)
     receipt != null -> WfPairState.Waiting.from(receipt)
