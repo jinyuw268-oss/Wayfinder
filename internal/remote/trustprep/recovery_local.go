@@ -92,10 +92,15 @@ func (p *RecoveryMaterial) TakeCodeForLocalDisplay() (string, bool) {
 // prove a separately configured MFA factor when the code is later redeemed.
 // The active source device limits the new grant to an existing viewer scope.
 func (a *Admin) RotateRecovery(ctx context.Context, maximumFromDevice string, recoveryIssuer, recoverySubject string, targets []string) (*RecoveryMaterial, error) {
-	if !a.confirmed(ctx, "recovery-rotate") || !digestPattern.MatchString(maximumFromDevice) ||
+	if !digestPattern.MatchString(maximumFromDevice) ||
 		!issuerPattern.MatchString(recoveryIssuer) || !validSubject(recoverySubject) {
 		return nil, ErrDenied
 	}
+	s := a.lockConfirmed(ctx, "recovery-rotate", true)
+	if s == nil {
+		return nil, ErrDenied
+	}
+	defer s.mu.Unlock()
 	scope := slices.Clone(targets)
 	slices.Sort(scope)
 	if !scopeOK(scope) {
@@ -113,9 +118,6 @@ func (a *Admin) RotateRecovery(ctx context.Context, maximumFromDevice string, re
 	if err != nil {
 		return nil, ErrUnsafe
 	}
-	s := a.store
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	err = s.change("recovery-rotate", maximumFromDevice, func(n *stored, now time.Time) error {
 		source, found := n.Devices[maximumFromDevice]
 		if n.Frozen || !s.armed || !found || source.Revoked || source.Role != Viewer {
@@ -141,11 +143,10 @@ func (a *Admin) RotateRecovery(ctx context.Context, maximumFromDevice string, re
 // code. Rotation invalidates the previous code before the new one is shown.
 // A failed delivery never silently reinstates the previous grant.
 func (a *Admin) ConfirmRecoverySaved(ctx context.Context, code string) error {
-	if !a.confirmed(ctx, "recovery-confirm") {
+	s := a.lockConfirmed(ctx, "recovery-confirm", true)
+	if s == nil {
 		return ErrDenied
 	}
-	s := a.store
-	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.change("recovery-confirm", "", func(n *stored, now time.Time) error {
 		r := n.Recovery

@@ -32,17 +32,16 @@ func (a *Admin) SetProductDiagnosticScope(ctx context.Context, explicit bool, de
 	if len(checked) > 0 && !scopeOK(checked) {
 		return ErrInvalid
 	}
-	if !a.confirmed(ctx, ProductDiagnosticOperation) {
+	s := a.lockConfirmed(ctx, ProductDiagnosticOperation, len(checked) > 0)
+	if s == nil {
 		return ErrDenied
 	}
-	s := a.store
-	s.mu.Lock()
 	defer s.mu.Unlock()
 	var committed productDiagnosticScope
 	err := s.change(ProductDiagnosticOperation, deviceID, func(next *stored, _ time.Time) error {
 		d, ok := next.Devices[deviceID]
-		if !ok || d.Revoked || !s.armed || next.Frozen || d.Generation == ^uint64(0) || ctx.Err() != nil ||
-			(len(checked) > 0 && !isProductDiagnosticRole(d.Role)) {
+		if !ok || d.Revoked || d.Generation == ^uint64(0) || ctx.Err() != nil ||
+			(len(checked) > 0 && (!s.armed || next.Frozen || !isProductDiagnosticRole(d.Role))) {
 			return ErrDenied
 		}
 		d.Generation++

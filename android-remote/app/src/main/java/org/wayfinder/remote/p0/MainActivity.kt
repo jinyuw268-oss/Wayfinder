@@ -79,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private var draftNotice by reads.draftNotice
     // Why the router or the login service last turned this phone away.
     private var refusal by mutableStateOf<FailureKind?>(null)
+    private var needsUnbind by mutableStateOf(false)
+    private var frozenLoginOwnsConnection = false
     private var strictCatalog by reads.strict.strictCatalog
     // The terminal page the exit choices were read from, to tell whether they still apply.
     private var strictAnchor by reads.strict.strictAnchor
@@ -188,6 +190,8 @@ class MainActivity : ComponentActivity() {
         // A recreated activity may still receive the camera result; a fresh start has none.
         if (savedInstanceState == null) QrCapture.discard(this)
         productLocked = appLock.locked()
+        needsUnbind = connectionPrefs.getBoolean("needsUnbind", false)
+        if (needsUnbind) refusal = FailureKind.REVOKED
         if (productLocked) Runtime.pairing.clear()
         persistedBinding = bindingVault.hasSaved()
         Runtime.session?.let {
@@ -203,7 +207,7 @@ class MainActivity : ComponentActivity() {
             openSetupFirst = true
             status = getString(R.string.wf_host_login_browser)
         }
-        productWelcome=Runtime.session==null && !persistedBinding && loginDraft==null
+        productWelcome=Runtime.session==null && !persistedBinding && loginDraft==null && !needsUnbind
         observeWorkspace()
         setContent { WayfinderScreen(screen.value) }
         process(intent)
@@ -237,15 +241,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun withdrawWorkspace(failure: LoginFailure) {
+        val session = Runtime.session ?: return
         // Retire the old completion ticket before its ordinary error callback can draw over this screen.
-        if (failure.kind != FailureKind.REVOKED) {
+        if (failure.kind == FailureKind.APPROVAL_REQUIRED) {
             Runtime.epoch.incrementAndGet()
             interruptRemotePresentation()
             invalidateDiagnostic()
             busy = false
         }
-        // A revoked phone also clears its saved connection, receipts and key. Freezing does not unbind it.
-        noteRefusal(failure)
+        // Revocation, freezing and rejected logins retire the session even during an active watch.
+        noteRefusal(session, failure)
         panel = P0StatusPanel(P0ReadPhase.RECHECK)
         status = failureText(failure)
         syncLogin()
@@ -268,6 +273,10 @@ class MainActivity : ComponentActivity() {
                 }
                 reads.observe(
                     this, renew = ::renewProductAuthority, replace = ::replacePages, refresh = ::refreshInBackground,
+                    expireLogin = { session ->
+                        if (!background && Runtime.session === session && session.signInRequired)
+                            withdrawWorkspace(LoginFailure(FailureLabel.LOGIN_REJECTED, FailureKind.ACCESS_REJECTED))
+                    },
                     publicFingerprint = environment::fingerprint,
                     diagnosticBinding = { proof, session ->
                         productDiagnosticBinding(proof, session, {
@@ -291,7 +300,7 @@ class MainActivity : ComponentActivity() {
                     },
                     restore = {
                         if (!background && reopenSaved(persistedBinding, Runtime.session != null, Runtime.pending != null,
-                                connectionPrefs.getBoolean("signedOut", false), productLocked, Runtime.reopened)) {
+                                needsUnbind || connectionPrefs.getBoolean("signedOut", false), productLocked, Runtime.reopened)) {
                             Runtime.reopened = true
                             restoreBinding()
                         }
@@ -331,6 +340,7 @@ class MainActivity : ComponentActivity() {
                 ProductWorkspaceIntent.Retry -> when {
                     productLocked -> unlockProduct()
                     loggedIn && state.entry != ProductEntry.NEEDS_SIGN_IN -> recheckProductAuthority()
+                    refusal == FailureKind.FROZEN && !frozenLoginOwnsConnection -> openLogin()
                     !loggedIn && persistedBinding -> restoreBinding()
                     else -> openLogin()
                 }
@@ -342,9 +352,10 @@ class MainActivity : ComponentActivity() {
                 }
                 ProductWorkspaceIntent.Recover -> openProductSetup(true)
                 ProductWorkspaceIntent.ReturnToBinding -> {
-                    val revoked = refusal == FailureKind.REVOKED
+                    val unrelated = refusal == FailureKind.REVOKED && !needsUnbind
                     clear(forgetConnection = false)
-                    if (revoked) productWelcome = true else openProductSetup(false)
+                    openProductSetup(false)
+                    if (unrelated) status = getString(R.string.wf_host_check_saved_router)
                 }
                 ProductWorkspaceIntent.CloseRecoveryNotice -> recoveryPresentation = recoveryPresentation.closeNotice()
             }
@@ -453,7 +464,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshInBackground(session: ProductSession, expected: Token) {
         Runtime.renewal.execute {
             synchronized(session) {
-                if (background || Runtime.session !== session || session.token !== expected || session.signInRequired)
+                if (background || productLocked || Runtime.session !== session || session.token !== expected || session.signInRequired)
                     return@execute
                 runCatching { freshToken(session) }
             }
@@ -500,13 +511,7 @@ class MainActivity : ComponentActivity() {
                 forgetProductAuthority()
                 clearP4Presentation()
                 if (done==true && phone.self) {
-                    synchronized(Runtime) {
-                        Runtime.epoch.incrementAndGet()
-                        Runtime.session=null
-                        Runtime.pending=null
-                        Runtime.pairing.clear()
-                    }
-                    invalidateDiagnostic()
+                    retireLogin(session, FailureKind.REVOKED)
                     panel=P0StatusPanel(P0ReadPhase.NO_SESSION)
                     status=getString(R.string.wf_host_revoke_self_done)
                 } else {
@@ -589,8 +594,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val failure = attempt.exceptionOrNull()
                 if (failure != null && sessionRefused(failure)) {
-                    if (signInNeeded(failure)) session.signInRequired = true
-                    noteRefusal(failure)
+                    noteRefusal(session, failure)
                     forgetProductAuthority()
                     panel = P0StatusPanel(P0ReadPhase.RECHECK)
                     status = failureText(failure)
@@ -682,7 +686,7 @@ class MainActivity : ComponentActivity() {
             productLocked = false
             forgetProductAuthority()
             openSetupFirst = false
-            productWelcome = Runtime.session == null && !persistedBinding
+            productWelcome = Runtime.session == null && !persistedBinding && !needsUnbind
             status = getString(R.string.wf_host_unlock_verify_access)
         }
         if (!started) {
@@ -1264,8 +1268,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        if (signInNeeded(failure)) session.signInRequired = true
-        noteRefusal(failure)
+        noteRefusal(session, failure)
         stopWatching()
         forgetProductAuthority()
         panel = P0StatusPanel(P0ReadPhase.RECHECK)
@@ -1275,6 +1278,7 @@ class MainActivity : ComponentActivity() {
     private fun recheckProductAuthority(recoveryCheck: Boolean = false, verifyViewer: InviteResult.Confirmed? = null) {
         if (productLocked || busy || watching || background) return
         val session = Runtime.session ?: return
+        if (session.signInRequired) return
         if (runCatching { input() }.getOrNull() != session.binding || client.trim() != session.clientId) {
             bindingChanged()
             return
@@ -1299,7 +1303,7 @@ class MainActivity : ComponentActivity() {
                 val proof = verified.authority
                 val home = verified.pages
                 show(epoch) {
-                    if (!current() || !proof.valid(SystemClock.elapsedRealtime())) return@show
+                    if (!current() || session.signInRequired || !proof.valid(SystemClock.elapsedRealtime())) return@show
                     // A handshake does not re-authorize individual cached rows.
                     discardProductDraft()
                     storedOutcome = null
@@ -1313,7 +1317,6 @@ class MainActivity : ComponentActivity() {
                     renewalFailure = ""
                     renewalGap = null
                     draftNotice = null
-                    session.signInRequired = false
                     refusal = null
                     // The router accepted this phone, so this connection replaces any saved one.
                     keepConnection(session)
@@ -1344,11 +1347,10 @@ class MainActivity : ComponentActivity() {
                 show(epoch) {
                     if (!current()) return@show
                     refusal = null
-                    noteRefusal(failure)
+                    noteRefusal(session, failure)
                     forgetProductAuthority()
                     if (recoveryTicket != null) recoveryFlow =
                         recoveryFlow.checked(recoveryTicket, null, SystemClock.elapsedRealtime())
-                    if (signInNeeded(failure)) session.signInRequired = true
                     panel = P0StatusPanel(P0ReadPhase.RECHECK)
                     status = getString(when {
                         checkPairing -> R.string.wf_host_pair_approval_required
@@ -1400,6 +1402,7 @@ class MainActivity : ComponentActivity() {
         busy = busy, canLock = deviceState.canConfirm,
         refreshable = canRefresh, profileChanged = panel.connection == P0ReadPhase.CONFIG_CHANGED,
         sessionExpired = Runtime.session?.signInRequired == true,
+        needsUnbind = needsUnbind,
         persisted = persistedBinding, protectedStorage = protectedLocalStorage,
         capture = productPairSheet,
     )
@@ -1622,7 +1625,8 @@ class MainActivity : ComponentActivity() {
         refreshDevicePresentation()
         syncLogin()
         defaultPath.start()
-        Runtime.session?.takeIf { it.token.refresh != null }?.let { refreshInBackground(it, it.token) }
+        Runtime.session?.takeIf { !productLocked && !it.signInRequired && it.token.refresh != null }
+            ?.let { refreshInBackground(it, it.token) }
         if (Runtime.session?.awaitingApprovalUntil?.isAfter(Instant.now()) == true) {
             recheckProductAuthority()
         } else if (Runtime.recheckOnReturn) {
@@ -1703,7 +1707,7 @@ class MainActivity : ComponentActivity() {
 
     private fun syncLogin() {
         loggedIn=Runtime.session!=null
-        canRefresh=Runtime.session?.token?.refresh!=null
+        canRefresh=Runtime.session?.let { !it.signInRequired && it.token.refresh != null } == true
         diagnosticExport.observeSession(diagnosticSessionSignal())
         refreshDiagnosticDisplay()
     }
@@ -1715,7 +1719,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openLogin() {
-        if (productLocked) return
+        if (productLocked || needsUnbind) return
         leaveProductRecovery()
         stopWatching()
         forgetProductAuthority()
@@ -1813,13 +1817,13 @@ class MainActivity : ComponentActivity() {
         Runtime.io.execute {
             try {
                 val grant=Runtime.oauth.redeem(p,uri)
-                val session=ProductSession(p.binding,grant,p.metadata,p.clientId,storage)
+                val keep=bindingVault.keepLogin(Runtime.keys, p.binding)
+                val session=ProductSession(p.binding,grant,p.metadata,p.clientId,storage,keep)
                 Runtime.installSession(ticket, session)
-                val keep=keepAfterLogin(bindingVault.read(Runtime.keys)?.binding, p.binding)
                 show(ticket) {
                     if (background || productLocked || Runtime.session !== session) Runtime.pairing.failed(p)
                     else Runtime.pairing.authenticated(p, session.recoveryPresentationIdentity)
-                    setSignedOut(false)
+                    if (keep) setSignedOut(false)
                     if (keep) keepConnection(session)
                     showBinding(p.binding,p.clientId)
                     panel=P0StatusPanel.ready()
@@ -1845,17 +1849,12 @@ class MainActivity : ComponentActivity() {
         status=getString(R.string.wf_host_refreshing_access)
         Runtime.io.execute {
             try {
-                synchronized(session) {
-                    session.token=Runtime.oauth.refresh(session.metadata,session.clientId,session.token)
-                    session.refreshSchedule.rotated(session.token, Instant.now())
-                    credentials.rememberRotatedToken(session)
-                }
+                credentials.renewToken(session)
                 show(ticket) {
-                    session.signInRequired=false
-                    status=getString(R.string.wf_host_access_renewed)
+                    if (Runtime.session === session && !session.signInRequired)
+                        status=getString(R.string.wf_host_access_renewed)
                 }
             } catch (e: LoginFailure) {
-                if (signInNeeded(e)) session.signInRequired=true
                 show(ticket) { status=failureText(e) }
             } catch (_:Exception) {
                 show(ticket) { status=getString(R.string.wf_host_refresh_failure) }
@@ -1872,10 +1871,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun keepConnection(session: ProductSession, manual: Boolean = false) {
-        if (session.token.refresh == null || Runtime.session !== session) return
+        if (session.token.refresh == null || Runtime.session !== session ||
+            session.signInRequired) return
         val save = session.storage.request(manual) ?: return
         val epoch = Runtime.epoch.get()
-        fun current() = Runtime.epoch.get() == epoch && Runtime.session === session
+        fun current() = Runtime.epoch.get() == epoch && Runtime.session === session && !session.signInRequired
         if (manual) {
             stopWatching()
             busy = true
@@ -1889,7 +1889,10 @@ class MainActivity : ComponentActivity() {
             }.getOrDefault(false)
             runOnUiThread {
                 // The visible Activity may have been recreated since the save was requested.
-                if (current()) persistedBinding = bindingVault.hasSaved()
+                if (current()) {
+                    persistedBinding = bindingVault.hasSaved()
+                    if (stored) setSignedOut(false)
+                }
                 if (manual) show(epoch) {
                     if (current() && session.storage.saved && stored && persistedBinding)
                         status = getString(R.string.wf_host_profile_saved)
@@ -1908,7 +1911,8 @@ class MainActivity : ComponentActivity() {
     private fun unbind() {
         if (busy) return
         val keyDeleted = forgetPhone()
-        productWelcome = true
+        productWelcome = !needsUnbind
+        if (needsUnbind) openProductSetup(false)
         status = if (keyDeleted) getString(R.string.wf_host_unbound) else getString(R.string.wf_host_unbound_key_failed)
     }
     // Deletes the saved connection, the trial receipt and this phone's key; the router needs a new pairing.
@@ -1919,17 +1923,59 @@ class MainActivity : ComponentActivity() {
         openSetupFirst = false
         productGuideRequested = false
         productWelcome = false
-        return runCatching { Runtime.keys.delete() }.isSuccess
+        val deleted = runCatching { Runtime.keys.delete() }.isSuccess
+        if (deleted && needsUnbind) {
+            needsUnbind = false
+            connectionPrefs.edit { remove("needsUnbind") }
+        }
+        return deleted
     }
-    // A stated reason decides the screen. A revoked phone keeps nothing of this home.
-    private fun noteRefusal(failure: Throwable?) {
-        val kind = (failure as? LoginFailure)?.kind?.takeIf { it in statedRefusals } ?: return
+    // Losing remote authority ends all live work. Only explicit local unbinding deletes the handset key.
+    private fun retireLogin(session: ProductSession, kind: FailureKind) {
+        if (Runtime.session !== session) return
+        val disposition = session.retire(kind)
+        frozenLoginOwnsConnection = kind == FailureKind.FROZEN && disposition == ConnectionAfterRefusal.WAIT_FOR_USER
+        if (disposition != ConnectionAfterRefusal.KEEP_OTHER) {
+            needsUnbind = disposition == ConnectionAfterRefusal.REQUIRE_UNBIND
+            connectionPrefs.edit {
+                putBoolean("signedOut", true)
+                putBoolean("needsUnbind", needsUnbind)
+            }
+        }
+        if (kind == FailureKind.REVOKED) {
+            if (needsUnbind) {
+                Runtime.savedConnections.delete { bindingVault.clear() }
+                persistedBinding = false
+            }
+            // A receipt may predate a change of router. Never delete it on profile ownership alone.
+            val binding = session.binding
+            val strict = strictReceiptVault
+            val maintenance = maintenanceVault
+            Runtime.io.execute {
+                strict.clearFor(Runtime.keys, binding)
+                maintenance.clearFor(Runtime.keys, binding)
+            }
+            domain = ""; issuer = ""; router = ""; pin = ""; client = ""
+            productWelcome = false
+            productGuideRequested = false
+        }
+        clear(forgetConnection = false)
+        refusal = kind
+    }
+
+    private fun noteRefusal(session: ProductSession, failure: Throwable?) {
+        if (Runtime.session !== session) return
+        val kind = (failure as? LoginFailure)?.kind ?: return
+        if (kind == FailureKind.REVOKED || kind == FailureKind.FROZEN || signInNeeded(failure)) {
+            retireLogin(session, kind)
+            return
+        }
+        if (kind != FailureKind.APPROVAL_REQUIRED) return
         Runtime.pairing.clear()
-        if (kind == FailureKind.REVOKED) forgetPhone()
         refusal = kind
     }
     private fun restoreBinding(){
-        if(busy || !persistedBinding || Runtime.session!=null)return
+        if(busy || !persistedBinding || Runtime.session!=null || needsUnbind)return
         if(!bindingVault.isReady()){protectedLocalStorage=false;status=getString(R.string.wf_host_restore_security_required);return}
         val e=Runtime.epoch.incrementAndGet()
         val storage = Runtime.savedConnections.begin(restored = true)
@@ -1943,7 +1989,7 @@ class MainActivity : ComponentActivity() {
                 if (!storage.saved) return@execute
                 saved=profile
                 val renewed=Runtime.oauth.refreshSaved(profile)
-                val session=ProductSession(profile.binding,renewed,profile.metadata,profile.client,storage)
+                val session=ProductSession(profile.binding,renewed,profile.metadata,profile.client,storage,mayKeepLogin=true)
                 synchronized(Runtime) {
                     if(Runtime.epoch.get()!=e || !storage.saved)return@execute
                     Runtime.session=session
@@ -1967,7 +2013,11 @@ class MainActivity : ComponentActivity() {
                     if (!storage.saved) return@show
                     persistedBinding=bindingVault.hasSaved()
                     saved?.let { showBinding(it.binding,it.client) }
-                    if(signInNeeded(failure)) { openSetupFirst=true; refusal=FailureKind.ACCESS_REJECTED }
+                    if(signInNeeded(failure)) {
+                        setSignedOut(true)
+                        openSetupFirst=true
+                        refusal=FailureKind.ACCESS_REJECTED
+                    }
                     status = getString(if (signInNeeded(failure)) R.string.wf_host_restore_sign_in
                         else R.string.wf_host_restore_retry, failureText(failure))
 
@@ -2058,6 +2108,7 @@ class MainActivity : ComponentActivity() {
                 }
             }catch(failure:LoginFailure){
                 show(e){if(valid()){
+                    if (signInNeeded(failure)) noteRefusal(session, failure)
                     if(recoveryTicket != null) recoveryFlow = recoveryFlow.failed(recoveryTicket)
                     val issue = CredentialStageIssue.from(failure)
                     status=if (issue != null) getString(issue.messageId)
@@ -2406,7 +2457,7 @@ class MainActivity : ComponentActivity() {
                 approval.operation, approval.newDevice, approval.code, ::ready)
         }, action = RecoveryAction.OLD) {
             recoveryFlow = recoveryFlow.replaced(recoveryFlow.serial)
-            clear(forgetConnection = true)
+            Runtime.session?.let { retireLogin(it, FailureKind.REVOKED) }
             status=getString(R.string.wf_host_replacement_done)
         }
     }
@@ -2730,7 +2781,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } catch (e: LoginFailure) {
-                show(epoch) { if (current()) status = failureText(e) }
+                show(epoch) {
+                    if (!current()) return@show
+                    if (signInNeeded(e)) noteRefusal(session, e)
+                    status = failureText(e)
+                }
             } catch (_: Exception) {
                 show(epoch) { if (current()) status = getString(R.string.wf_host_pairing_unverified) }
             }
@@ -2839,8 +2894,7 @@ class MainActivity : ComponentActivity() {
                     if (wait==null) {
                         showWatch {
                             if (watchRefused(failed)) {
-                                if (signInNeeded(failed)) session.signInRequired=true
-                                noteRefusal(failed)
+                                noteRefusal(session, failed)
                                 forgetProductAuthority()
                                 panel=P0StatusPanel(P0ReadPhase.RECHECK)
                             }
@@ -2888,7 +2942,7 @@ class MainActivity : ComponentActivity() {
                 if (fresh == null) {
                     if (retainReadHistory(read.exceptionOrNull(), productHomeCatalogs.filter(proof.capabilities::has), session))
                         return@show
-                    noteRefusal(read.exceptionOrNull())
+                    noteRefusal(session, read.exceptionOrNull())
                     forgetProductAuthority()
                     panel = P0StatusPanel(P0ReadPhase.RECHECK)
                     status = getString(R.string.wf_host_home_unverified, failureText(read.exceptionOrNull()))
@@ -2932,7 +2986,7 @@ class MainActivity : ComponentActivity() {
                     status = getString(R.string.wf_host_events_failed, failureText(read.exceptionOrNull()))
                 } else if (page == null || more == null || base.details.role != page.details.role ||
                     page.productGrants != base.productGrants || page.revision != base.revision) {
-                    noteRefusal(read.exceptionOrNull())
+                    noteRefusal(session, read.exceptionOrNull())
                     forgetProductAuthority()
                     panel = P0StatusPanel(P0ReadPhase.RECHECK)
                     status = if (page == null) getString(R.string.wf_host_events_recheck, failureText(read.exceptionOrNull()))
@@ -2984,7 +3038,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: LoginFailure) {
                 show(epoch) { if (current()) {
                     if (retainReadHistory(e, listOf(action), session)) return@show
-                    noteRefusal(e)
+                    noteRefusal(session, e)
                     forgetProductAuthority()
                     panel = P0StatusPanel(P0ReadPhase.RECHECK)
                     status = failureText(e)

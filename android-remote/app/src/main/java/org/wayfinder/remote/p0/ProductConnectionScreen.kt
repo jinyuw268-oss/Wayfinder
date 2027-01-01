@@ -27,6 +27,11 @@ import org.wayfinder.remote.p0.ui.v1.wfIsolated
 internal fun ProductConnectionScreen(view: ConnectionDisplay, events: ConnectionEvents, tools: @Composable () -> Unit) {
     val rules = view.rules
     WfSectionTitle(R.string.wf_host_connection)
+    if (rules.needsUnbind) {
+        Text(stringResource(R.string.wf_host_repair_revoked))
+        UnbindPhone(view, events)
+        return
+    }
     if (rules.editable) {
         Text(stringResource(R.string.wf_host_connection_trust))
         Text(stringResource(if (view.recoverySetup) R.string.wf_host_login_recover
@@ -101,6 +106,12 @@ private fun SavedConnection(view: ConnectionDisplay, events: ConnectionEvents) {
         Text(stringResource(R.string.wf_host_enable_screen_lock))
     if (rules.canSave) ConnectionButton(R.string.wf_host_save, view, events, ConnectionIntent.SAVE)
     if (rules.canRestore) ConnectionButton(R.string.wf_host_restore, view, events, ConnectionIntent.RESTORE)
+    UnbindPhone(view, events)
+}
+
+@Composable
+private fun UnbindPhone(view: ConnectionDisplay, events: ConnectionEvents) {
+    val rules = view.rules
     if (!rules.canUnbind) return
     var confirm by remember { mutableStateOf(false) }
     val trigger = rememberWfReviewTrigger(confirm, view.canFocus)
@@ -112,7 +123,9 @@ private fun SavedConnection(view: ConnectionDisplay, events: ConnectionEvents) {
             events.send(ConnectionIntent.UNBIND)
         }
         WfAction(R.string.wf_workspace_cancel, primary = false) { confirm = false }
-    }) { Text(stringResource(R.string.wf_workspace_unbind_detail)) }
+    }) {
+        Text(stringResource(if (rules.needsUnbind) R.string.wf_host_unbind_revoked else R.string.wf_workspace_unbind_detail))
+    }
 }
 
 @Composable

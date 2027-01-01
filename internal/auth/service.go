@@ -351,13 +351,11 @@ func (s *service) revoke(ctx context.Context, store settings.Store, sess session
 	s.persistRevoked()
 }
 
-// afterKeyRotation 会话密钥轮换之后:清空作废表并落盘,重新载入鉴权数据。
+// 只有 applyLocked 切换密钥的同一临界区可以清空旧作废表。
+// 其他请求可能已经载入新密钥并退出，此时不能再清空新会话的作废记录。
 func (s *service) afterKeyRotation(ctx context.Context) {
-	s.mu.Lock()
-	clear(s.revoked)
-	s.mu.Unlock()
-	s.persistRevoked()
 	s.invalidate(ctx)
+	s.persistRevoked()
 }
 
 // persistRevoked 把作废表写到数据目录;失败只记日志(内存里的作废表照常生效)。

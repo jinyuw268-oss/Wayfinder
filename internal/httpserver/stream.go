@@ -15,6 +15,7 @@ import (
 const (
 	streamWriteTimeout = 10 * time.Second
 	streamPingInterval = 30 * time.Second
+	streamAuthInterval = 500 * time.Millisecond
 )
 
 // streamHandler 实时流。握手先完成(同源校验由 websocket.Accept 负责,跨站握手直接拒绝),
@@ -28,22 +29,16 @@ func streamHandler(cfg Config, ep apiregistry.Endpoint) http.Handler {
 		}
 		defer conn.CloseNow()
 		conn.SetReadLimit(4096)
-		ctx := conn.CloseRead(r.Context())
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		sw := &streamWriter{conn: conn}
-
-		if fail := streamPrecheck(r, ep); fail != nil {
-			_ = sw.SendError(ctx, fail)
-			_ = conn.Close(websocket.StatusCode(4000+fail.HTTPStatus()), string(fail.Code))
+		transport := conn.CloseRead(r.Context())
+		err = serveStream(transport, conn, r, ep)
+		if transport.Err() != nil {
 			return
 		}
-		fn, _ := apiregistry.StreamFor(ep.ID)
-		go keepAlive(ctx, conn)
-		if err := fn(ctx, sw, r); err != nil && ctx.Err() == nil {
+		if err != nil {
 			e := apiregistry.AsError(err)
-			_ = sw.SendError(ctx, e)
-			cfg.Logger.Debug("stream ended with error", "endpoint", ep.ID, "err", err)
+			// Only the terminal protocol error can be sent after cancellation.
+			_ = (&streamWriter{conn: conn}).SendError(transport, e)
+			cfg.Logger.Debug("stream ended with error", "endpoint", ep.ID, "code", e.Code)
 			_ = conn.Close(websocket.StatusCode(4000+e.HTTPStatus()), string(e.Code))
 			return
 		}
@@ -51,20 +46,74 @@ func streamHandler(cfg Config, ep apiregistry.Endpoint) http.Handler {
 	})
 }
 
-func streamPrecheck(r *http.Request, ep apiregistry.Endpoint) *model.Error {
-	if ep.Access == apiregistry.Protected {
-		a := apiregistry.CurrentAuthenticator()
-		if a == nil {
-			return model.NewError(model.CodeUnavailable, "鉴权模块未就绪")
-		}
-		if err := a.Authenticate(r); err != nil {
-			return apiregistry.AsError(err)
-		}
+func serveStream(transport context.Context, conn *websocket.Conn, r *http.Request, ep apiregistry.Endpoint) error {
+	check, err := prepareStream(r, ep)
+	if err != nil {
+		return err
 	}
-	if _, ok := apiregistry.StreamFor(ep.ID); !ok {
+	fn, ok := apiregistry.StreamFor(ep.ID)
+	if !ok {
 		return notImplemented(ep)
 	}
-	return nil
+	ctx, cancel := context.WithCancelCause(transport)
+	defer cancel(nil)
+	if check != nil {
+		go watchStreamSession(ctx, cancel, check)
+	}
+	go keepAlive(ctx, conn)
+	sw := &streamWriter{conn: conn, check: check}
+	err = fn(ctx, sw, r.WithContext(ctx))
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	if check != nil {
+		if invalid := check(); invalid != nil {
+			return invalid
+		}
+	}
+	return err
+}
+
+type streamAuthenticator interface {
+	PrepareStreamSession(*http.Request) (func() error, error)
+}
+
+func prepareStream(r *http.Request, ep apiregistry.Endpoint) (func() error, error) {
+	if ep.Access != apiregistry.Protected {
+		return nil, nil
+	}
+	a := apiregistry.CurrentAuthenticator()
+	if a == nil {
+		return nil, model.NewError(model.CodeUnavailable, "鉴权模块未就绪")
+	}
+	if binder, ok := a.(streamAuthenticator); ok {
+		check, err := binder.PrepareStreamSession(r)
+		if check == nil && err == nil {
+			return nil, model.NewError(model.CodeUnavailable, "无法确认登录状态")
+		}
+		return check, err
+	}
+	// Authenticator implementations without a session handle recheck the
+	// original handshake, never a request modified by the stream handler.
+	req := r.Clone(r.Context())
+	check := func() error { return a.Authenticate(req) }
+	return check, check()
+}
+
+func watchStreamSession(ctx context.Context, cancel context.CancelCauseFunc, check func() error) {
+	tick := time.NewTicker(streamAuthInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := check(); err != nil {
+				cancel(err)
+				return
+			}
+		}
+	}
 }
 
 func keepAlive(ctx context.Context, conn *websocket.Conn) {
@@ -86,8 +135,9 @@ func keepAlive(ctx context.Context, conn *websocket.Conn) {
 }
 
 type streamWriter struct {
-	mu   sync.Mutex
-	conn *websocket.Conn
+	mu    sync.Mutex
+	conn  *websocket.Conn
+	check func() error
 }
 
 func (s *streamWriter) write(ctx context.Context, msg model.StreamMessage) error {
@@ -97,6 +147,11 @@ func (s *streamWriter) write(ctx context.Context, msg model.StreamMessage) error
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.check != nil {
+		if err := s.check(); err != nil {
+			return err
+		}
+	}
 	wctx, cancel := context.WithTimeout(ctx, streamWriteTimeout)
 	defer cancel()
 	return s.conn.Write(wctx, websocket.MessageText, body)

@@ -69,9 +69,11 @@ func (c Claim) SigningBytes() []byte {
 func (c Claim) ConfirmationCode() string { return hash(string(c.SigningBytes()))[:8] }
 
 func (a *Admin) Invite(ctx context.Context, requested []string) (Invitation, error) {
-	if !a.confirmed(ctx, "invite") {
+	s := a.lockConfirmed(ctx, "invite", true)
+	if s == nil {
 		return Invitation{}, ErrDenied
 	}
+	defer s.mu.Unlock()
 	scope := slices.Clone(requested)
 	slices.Sort(scope)
 	if !scopeOK(scope) {
@@ -82,9 +84,6 @@ func (a *Admin) Invite(ctx context.Context, requested []string) (Invitation, err
 		return Invitation{}, err
 	}
 	ref := hash(raw)
-	s := a.store
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var out Invitation
 	err = s.change("invite", "", func(n *stored, now time.Time) error {
 		if !s.armed || n.Frozen {
@@ -219,12 +218,14 @@ func (s *Store) ProvePair(ref string, p Principal, signature []byte) (string, er
 }
 
 func (a *Admin) Confirm(ctx context.Context, ref, expectedID, matchingCode string) error {
-	if !a.confirmed(ctx, "pairConfirm") || !digestPattern.MatchString(ref) ||
+	if !digestPattern.MatchString(ref) ||
 		!digestPattern.MatchString(expectedID) || len(matchingCode) != 8 {
 		return ErrDenied
 	}
-	s := a.store
-	s.mu.Lock()
+	s := a.lockConfirmed(ctx, "pairConfirm", true)
+	if s == nil {
+		return ErrDenied
+	}
 	defer s.mu.Unlock()
 	return s.change("pairConfirm", expectedID, func(n *stored, now time.Time) error {
 		if !s.armed || n.Frozen {

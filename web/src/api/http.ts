@@ -8,6 +8,8 @@
 //   - 实时流自动重连(1 秒起指数退避,封顶 30 秒),未登录(4401)时停止重连并触发 onSessionExpired;
 //     其他断开一律以 network 错误告知(断开前数据源报过错且还没恢复时,把那条原因附在后面)。
 import type { ErrorCode } from './generated/types'
+import { onSessionChanged, reportExpired, sessionGeneration, sessionRequest } from './panelSession'
+export { onSessionExpired } from './panelSession'
 
 export const API_BASE = '/api/wayfinder/v1'
 const CLIENT_HEADER = 'X-Wayfinder-Client'
@@ -58,19 +60,6 @@ export class ApiError extends Error {
   }
 }
 
-type Listener = () => void
-const expiredListeners = new Set<Listener>()
-
-/** 登记会话失效回调,返回取消函数。 */
-export function onSessionExpired(fn: Listener): () => void {
-  expiredListeners.add(fn)
-  return () => expiredListeners.delete(fn)
-}
-
-function emitExpired() {
-  for (const fn of expiredListeners) fn()
-}
-
 export interface RequestOptions {
   body?: unknown
   query?: Record<string, string | number | boolean | undefined>
@@ -103,7 +92,20 @@ function isErrorBody(v: unknown): v is { error: { code: ErrorCode; message: stri
   return typeof e === 'object' && e !== null && 'code' in e && 'message' in e
 }
 
-export async function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+export function request<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+  const send = () => sendRequest<T>(method, path, opts)
+  if (method === 'GET' && path === '/auth/state') return sessionRequest(undefined, send)
+  if (method === 'POST' && path === '/auth/logout') return sessionRequest('logout', send)
+  if (
+    (method === 'POST' && (path === '/auth/login' || path === '/auth/setup')) ||
+    (method === 'PUT' && path === '/auth/password')
+  )
+    return sessionRequest('replace', send)
+  return send()
+}
+
+async function sendRequest<T>(method: string, path: string, opts: RequestOptions): Promise<T> {
+  const started = sessionGeneration()
   const timeoutMs = opts.timeoutMs ?? (method === 'GET' ? 15_000 : 60_000)
   const timeout = AbortSignal.timeout(timeoutMs)
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
@@ -144,7 +146,7 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
   } catch {
     throw transportError()
   }
-  if (res.status === 401) emitExpired()
+  if (res.status === 401) reportExpired(started)
   if (opts.expectedStatuses && res.ok && !opts.expectedStatuses.includes(res.status))
     throw new ApiError(res.status, 'invalid_response', '请求成功状态不符合预期。')
   if (res.status === 204) return undefined as T
@@ -158,6 +160,8 @@ export async function request<T>(method: string, path: string, opts: RequestOpti
     if (res.ok || opts.signal?.aborted) throw transportError()
     throw new ApiError(res.status, 'invalid_response', `请求失败（HTTP ${res.status}）`, undefined, wait)
   }
+  if (method === 'GET' && res.ok && started !== sessionGeneration())
+    throw new ApiError(0, 'aborted', '登录已更新，请重新读取')
   try {
     data = text ? JSON.parse(text) : undefined
   } catch {
@@ -214,14 +218,25 @@ export function openStream<T>(
 
   function connect() {
     if (closed) return
+    const started = sessionGeneration()
     lastError = undefined
-    const sock = new WebSocket(url())
+    let sock: WebSocket
+    try {
+      sock = new WebSocket(url())
+    } catch {
+      // 浏览器可能已阻止建连。重订失败不能改变改密请求已成功的结果。
+      handlers.onError?.(new ApiError(0, 'network', '实时连接不可用，正在重连'))
+      schedule()
+      return
+    }
     ws = sock
     sock.onopen = () => {
+      if (closed || ws !== sock) return
       attempt = 0
       handlers.onOpen?.()
     }
     sock.onmessage = (ev) => {
+      if (closed || ws !== sock) return
       let msg: StreamMessage
       try {
         msg = JSON.parse(String(ev.data)) as StreamMessage
@@ -239,9 +254,10 @@ export function openStream<T>(
       }
     }
     sock.onclose = (ev) => {
-      if (closed) return
+      if (closed || ws !== sock) return
+      ws = undefined
       if (ev.code === 4401) {
-        emitExpired()
+        reportExpired(started)
         return
       }
       // 断开一律报 network,使用方据此显示「重连中」;断开前数据源报过错且还没恢复时,把原因附在后面,不丢。
@@ -251,12 +267,24 @@ export function openStream<T>(
     }
   }
 
-  connect()
-  return {
-    close() {
-      closed = true
-      if (timer) clearTimeout(timer)
-      ws?.close(1000)
-    },
+  function disconnect() {
+    if (timer !== undefined) clearTimeout(timer)
+    const previous = ws
+    ws = undefined
+    previous?.close(1000)
   }
+  function close() {
+    closed = true
+    unsubscribe()
+    disconnect()
+  }
+
+  connect()
+  const unsubscribe = onSessionChanged((change) => {
+    if (change === 'logout') return close()
+    disconnect()
+    attempt = 0
+    connect()
+  })
+  return { close }
 }

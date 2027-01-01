@@ -47,8 +47,8 @@ internal fun productEntry(
     nowElapsedMs: Long,
     signInRequired: Boolean = false,
 ): ProductEntry = when {
-    hasIdentitySession && proof?.valid(nowElapsedMs) == true -> ProductEntry.AUTHORIZED
     hasIdentitySession && signInRequired -> ProductEntry.NEEDS_SIGN_IN
+    hasIdentitySession && proof?.valid(nowElapsedMs) == true -> ProductEntry.AUTHORIZED
     hasIdentitySession && pairingPending -> ProductEntry.PENDING_APPROVAL
     hasIdentitySession -> ProductEntry.VERIFY_DEVICE
     hasBinding -> ProductEntry.NEEDS_SIGN_IN

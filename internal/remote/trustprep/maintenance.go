@@ -91,7 +91,7 @@ func (a *Admin) SetLabAuthorizationAdmin(ctx context.Context, explicit bool, dev
 }
 
 func (a *Admin) setLabRole(ctx context.Context, explicit bool, deviceID, role, proof, action string, scope []MaintenanceScope) error {
-	if !explicit || !digestPattern.MatchString(deviceID) || !a.confirmed(ctx, proof) {
+	if !explicit || !digestPattern.MatchString(deviceID) {
 		return ErrDenied
 	}
 	grants := cloneMaintenance(scope)
@@ -107,12 +107,14 @@ func (a *Admin) setLabRole(ctx context.Context, explicit bool, deviceID, role, p
 		}
 		return 0
 	})
-	s := a.store
-	s.mu.Lock()
+	s := a.lockConfirmed(ctx, proof, len(grants) > 0)
+	if s == nil {
+		return ErrDenied
+	}
 	defer s.mu.Unlock()
 	return s.change(action, deviceID, func(next *stored, now time.Time) error {
 		d, ok := next.Devices[deviceID]
-		if !ok || d.Revoked || !s.armed || next.Frozen || ctx.Err() != nil || d.Generation == ^uint64(0) {
+		if !ok || d.Revoked || len(grants) > 0 && (!s.armed || next.Frozen) || ctx.Err() != nil || d.Generation == ^uint64(0) {
 			return ErrDenied
 		}
 		nextRole := Viewer

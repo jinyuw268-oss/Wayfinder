@@ -198,11 +198,11 @@ func (s *Server) recoverDevice(ctx context.Context, wire *tls.Conn, p trustprep.
 			(start.Mode == "reissue" && start.Code != "") || (start.Mode == "confirm" && len(start.Code) != 43) {
 			return
 		}
-		public, err := s.recovery.store.PublicKeyForDeviceProof(start.DeviceID, p)
-		if err != nil {
+		grant, err := s.recovery.store.PrepareDeviceProof(start.DeviceID, p)
+		if err != nil || grant.Standing != "" {
 			return
 		}
-		pub, id, err := publicKey(public)
+		pub, id, err := publicKey(grant.PublicKey)
 		if err != nil || id != start.DeviceID {
 			return
 		}
@@ -215,7 +215,7 @@ func (s *Server) recoverDevice(ctx context.Context, wire *tls.Conn, p trustprep.
 		if readFrame(wire, &proof) != nil || ctx.Err() != nil || !s.accessBefore(expires) || !verifyProof(ch, proof, pub) {
 			return
 		}
-		permit, err := s.recovery.store.PermitAfterDeviceProof(id, p)
+		permit, err := s.recovery.store.PermitAfterChallenge(grant)
 		if err != nil || !s.recovery.store.SessionCurrent(permit) {
 			return
 		}
@@ -223,6 +223,7 @@ func (s *Server) recoverDevice(ctx context.Context, wire *tls.Conn, p trustprep.
 			return
 		}
 		ev.BoundDeviceID = id
+		ev.BoundPermit = permit
 		scoped := context.WithValue(ctx, recoveryEvidenceKey{}, ev)
 		if start.Mode == "confirm" {
 			err = s.recovery.engine.ConfirmSuccessorSaved(scoped, start.Code)

@@ -81,7 +81,17 @@ internal class ProductReceiptVault<T : ProtectedReceiptHandle> private construct
         } finally { raw.fill(0); metadata.fill(0) }
     }
 
-    @Synchronized fun read(keys: DeviceKeys, binding: Binding, eligible: () -> Boolean): T? {
+    @Synchronized fun read(keys: DeviceKeys, binding: Binding, eligible: () -> Boolean): T? =
+        open(keys, binding, eligible) { plain ->
+            DataInputStream(ByteArrayInputStream(plain)).use { raw -> parse(raw, Instant.now()) }
+        }
+
+    // Authenticate the file's binding before deleting it, even when the handle itself has expired.
+    @Synchronized fun clearFor(keys: DeviceKeys, binding: Binding) {
+        if (open(keys, binding, { true }) { true } == true) clear()
+    }
+
+    private fun <R> open(keys: DeviceKeys, binding: Binding, eligible: () -> Boolean, consume: (ByteArray) -> R?): R? {
         if (!available() || !hasHandle() || !eligible()) return null
         return runCatching {
             val existing = accessKey(create = false) ?: return null
@@ -103,7 +113,7 @@ internal class ProductReceiptVault<T : ProtectedReceiptHandle> private construct
                     val plain = cipher.doFinal(box)
                     try {
                         if (!eligible() || !available()) return null
-                        DataInputStream(ByteArrayInputStream(plain)).use { raw -> parse(raw, Instant.now()) }
+                        consume(plain)
                     } finally { plain.fill(0) }
                 } finally { box.fill(0); metadata.fill(0) }
             }

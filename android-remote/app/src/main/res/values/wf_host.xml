@@ -6,7 +6,10 @@
     <string name="wf_host_revoke_security_required">请启用系统身份验证后再撤销。未提交。</string>
     <string name="wf_host_revoke_check">正在核对此次撤权请求…</string>
     <string name="wf_host_revoke_cancelled">系统确认未完成或已过期。没有发送撤销签名。</string>
-    <string name="wf_host_revoke_self_done">已撤销本机授权并退出。本机加密连接可单独删除。</string>
+    <string name="wf_host_revoke_self_done">已撤销本机授权并退出。重新配对前需先解绑本机。</string>
+    <string name="wf_host_repair_revoked">这台手机的旧密钥已撤销。请先解绑本机，再扫描可信本地面板上的新邀请。</string>
+    <string name="wf_host_unbind_revoked">本机会删除旧配对密钥。解绑后需要重新扫码配对，并在可信本地面板批准。</string>
+    <string name="wf_host_check_saved_router">无法确认保存的连接属于刚才的路由器，已保留原连接。请先核对，避免误解绑。</string>
     <string name="wf_host_revoke_lost_verify">已挂失。正在重新核对管理员权限…</string>
     <string name="wf_host_revoke_received">已收到撤销回执，请重新核对手机列表。</string>
     <string name="wf_host_invite_security_required">请启用系统身份验证后再管理邀请。未提交。</string>

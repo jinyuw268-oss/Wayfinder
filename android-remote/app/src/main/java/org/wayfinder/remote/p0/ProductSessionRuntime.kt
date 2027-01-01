@@ -13,17 +13,60 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
 
+internal enum class ConnectionAfterRefusal { KEEP_OTHER, WAIT_FOR_USER, REQUIRE_UNBIND }
+
 internal class ProductSession(
     val binding: Binding, token: Token, val metadata: Metadata, val clientId: String, val storage: SavedConnections.Session,
+    private val mayKeepLogin: Boolean,
 ) {
+    // A different router owns the local connection until this login has successfully replaced it.
+    private val ownsConnection get() = mayKeepLogin || storage.saved
     var token by mutableStateOf(token)
+        private set
     val refreshSchedule = TokenRefreshSchedule(token, Instant.now())
     // The login service or the access check refused this session; only a new sign-in helps.
     var signInRequired by mutableStateOf(false)
+        private set
     // Opaque local identity marker, not the session token or a persisted identifier.
     val recoveryPresentationIdentity = Any()
     // Keep only the deadline across a background transition. Replacing the session drops it.
     var awaitingApprovalUntil by mutableStateOf<Instant?>(null)
+
+    fun retire(kind: FailureKind): ConnectionAfterRefusal {
+        require(kind == FailureKind.REVOKED || kind == FailureKind.FROZEN || kind == FailureKind.ACCESS_REJECTED)
+        signInRequired = true
+        return when {
+            !ownsConnection -> ConnectionAfterRefusal.KEEP_OTHER
+            kind == FailureKind.REVOKED -> ConnectionAfterRefusal.REQUIRE_UNBIND
+            else -> ConnectionAfterRefusal.WAIT_FOR_USER
+        }
+    }
+
+    // Workers serialize rotations. The UI must be able to retire the session during a network call.
+    @Synchronized fun acquireToken(
+        current: () -> Boolean, rotate: (Token) -> Token, remember: () -> Unit, force: Boolean = false,
+    ): Token {
+        fun checkSession() {
+            if (!current()) throw LoginFailure(FailureLabel.SESSION_CANCELED)
+            if (signInRequired) throw LoginFailure(FailureLabel.LOGIN_REJECTED, FailureKind.ACCESS_REJECTED)
+        }
+        checkSession()
+        val previous = token
+        val next = try {
+            if (force) rotate(previous).also { refreshSchedule.rotated(it, Instant.now()) }
+            else refreshSchedule.usable(previous, Instant::now, rotate)
+        } catch (failure: LoginFailure) {
+            if (signInNeeded(failure) && current()) signInRequired = true
+            throw failure
+        }
+        checkSession()
+        if (next !== previous) {
+            token = next
+            remember()
+            checkSession()
+        }
+        return next
+    }
 }
 internal object ProductRuntime {
     val io = Executors.newSingleThreadExecutor()
@@ -66,25 +109,19 @@ internal object ProductRuntime {
 /** Uses a process-wide session rotation lock. No Activity or view is retained by the session. */
 internal class ProductSessionCredentials(private val bindingVault: DeviceBindingVault) {
     // Background threads only. Serialized so that a rotating refresh token is used once.
-    fun freshToken(session: ProductSession): Token = synchronized(session) {
-        val current = session.token
-        val next = try {
-            session.refreshSchedule.usable(current, Instant::now) {
-                ProductRuntime.oauth.refresh(session.metadata, session.clientId, it)
-            }
-        } catch (failure: LoginFailure) {
-            if (signInNeeded(failure)) session.signInRequired = true
-            throw failure
-        }
-        if (next !== current) {
-            session.token = next
-            rememberRotatedToken(session)
-        }
-        next
-    }
+    fun freshToken(session: ProductSession): Token = acquire(session, force = false)
+
+    fun renewToken(session: ProductSession): Token = acquire(session, force = true)
+
+    private fun acquire(session: ProductSession, force: Boolean) = session.acquireToken(
+        current = { ProductRuntime.session === session },
+        rotate = { ProductRuntime.oauth.refresh(session.metadata, session.clientId, it) },
+        remember = { rememberRotatedToken(session) },
+        force = force,
+    )
 
     fun rememberRotatedToken(session: ProductSession) {
-        session.storage.writeBack({ ProductRuntime.session === session }) { wanted ->
+        session.storage.writeBack({ ProductRuntime.session === session && !session.signInRequired }) { wanted ->
             runCatching { storeCurrentToken(session, wanted) }
         }
     }

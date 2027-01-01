@@ -3,6 +3,7 @@
 // 鉴权状态读不到时不臆测,照常进入页面,由外壳显示原因并重试。
 import { createRouter, createWebHistory } from 'vue-router'
 import { onSessionExpired } from '@/api/http'
+import { sessionGeneration } from '@/api/panelSession'
 import { ensureSession, markSessionExpired, refreshSession } from '@/composables/useSession'
 import { routes } from './routes'
 
@@ -26,10 +27,18 @@ router.afterEach((to) => {
   document.title = to.meta.title ? `${to.meta.title} · Wayfinder（寻路）` : 'Wayfinder（寻路）'
 })
 
+let checking = false
 onSessionExpired(() => {
+  if (checking) return
   markSessionExpired()
   const current = router.currentRoute.value
   if (!current.meta.public) {
-    void refreshSession().then(() => router.replace({ name: 'login', query: { redirect: current.fullPath } }))
+    checking = true
+    const started = sessionGeneration()
+    void refreshSession().then((session) => {
+      checking = false
+      if (session?.authenticated || started !== sessionGeneration() || router.currentRoute.value !== current) return
+      return router.replace({ name: 'login', query: { redirect: current.fullPath } })
+    })
   }
 })

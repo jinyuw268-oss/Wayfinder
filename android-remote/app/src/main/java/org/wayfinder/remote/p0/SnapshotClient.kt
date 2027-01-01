@@ -478,10 +478,15 @@ internal class SnapshotClient(
         use: (TlsStream, JSONObject, Challenge) -> T,
     ): T {
         val attempt = observeIdentity(binding)
-        return channel(binding, token, mayContinue, subprotocol) { wire ->
-            val (ready, identity) = ProductRecoveryExchange.identity(binding, keys::publicKey, keys::sign,
-                { message -> wire.send(message) }, { wire.receive() }, attempt)
-            use(wire, ready, identity)
+        try {
+            return channel(binding, token, mayContinue, subprotocol) { wire ->
+                val (ready, identity) = ProductRecoveryExchange.identity(binding, keys::publicKey, keys::sign,
+                    { message -> wire.send(message) }, { wire.receive() }, attempt)
+                use(wire, ready, identity)
+            }
+        } catch (failure: LoginFailure) {
+            attempt?.accessFailure(failure)
+            throw failure
         }
     }
 

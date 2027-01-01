@@ -3,13 +3,14 @@
 import { computed, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import AppShell from '@/components/AppShell.vue'
+import LoadingState from '@/components/LoadingState.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import { loadAppearance } from '@/composables/useAppearance'
 import { useSession } from '@/composables/useSession'
 
 const route = useRoute()
 const bare = computed(() => route.meta.layout === 'bare')
-const { state } = useSession()
+const { state, expired } = useSession()
 
 watch(
   () => state.value?.authenticated,
@@ -22,6 +23,7 @@ watch(
 
 <template>
   <RouterView v-if="bare" />
+  <LoadingState v-else-if="expired" label="正在确认登录状态…" />
   <AppShell v-else />
   <ToastHost />
 </template>

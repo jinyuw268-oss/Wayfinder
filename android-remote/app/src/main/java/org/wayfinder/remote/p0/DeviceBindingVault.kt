@@ -72,6 +72,11 @@ internal class DeviceBindingVault(context:Context){
     // successor overwrites it.
     fun read(keys:DeviceKeys):SavedRemoteBinding? = SavedConnectionFile.access { readLocked(keys) }
 
+    // A locked or expired saved profile is still present. Its owner is unknown until it can be opened.
+    fun keepLogin(keys: DeviceKeys, login: Binding): Boolean = SavedConnectionFile.access {
+        keepAfterLogin(readLocked(keys)?.binding, login, hasSaved())
+    }
+
     private fun readLocked(keys:DeviceKeys):SavedRemoteBinding?{
         if(!isReady() || !hasSaved())return null
         try{

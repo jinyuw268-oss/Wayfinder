@@ -7,8 +7,6 @@ import (
 	"encoding/base64"
 	"net/http"
 	"time"
-
-	"wayfinder/internal/apiregistry"
 )
 
 const strictCheckPinLifetime = 2 * time.Second
@@ -20,39 +18,19 @@ const strictCheckPinLifetime = 2 * time.Second
 // in-memory generation/revocation/expiry while pinning a bounded memory
 // transition. The returned principal is for this operation only, not export.
 func (authenticator) PrepareStrictCheckSession(r *http.Request) (string, func(context.Context, func() error) error, error) {
-	s := current.Load()
-	if s == nil || r == nil {
-		return "", nil, errNotReady
-	}
-	if r.Context().Err() != nil {
-		return "", nil, errSessionInvalid
-	}
-	cookies := r.CookiesNamed(apiregistry.SessionCookie)
-	if len(cookies) == 0 {
-		return "", nil, errNotLoggedIn
-	}
-	if len(cookies) != 1 {
-		return "", nil, errSessionInvalid
-	}
-	if err := s.refresh(r.Context()); err != nil {
+	p, err := bindPanelSession(r)
+	if err != nil {
 		return "", nil, err
 	}
+	s := p.svc
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if s.closed || !s.loaded || s.haveGen < s.wantGen.Load() || current.Load() != s {
-		return "", nil, errNotReady
-	}
-	if s.hash == "" {
-		return "", nil, errNoPassword
-	}
-	now := s.now()
-	sess, err := openToken(s.key, cookies[0].Value, now)
-	if err != nil || s.revoked.has(sess.id, now) || r.Context().Err() != nil {
+	if !p.validLocked() {
 		return "", nil, errSessionInvalid
 	}
 	mac := hmac.New(sha256.New, s.key)
 	_, _ = mac.Write([]byte("wayfinder-strict-check-principal-v1\x00"))
-	_, _ = mac.Write(sess.id[:])
+	_, _ = mac.Write(p.id[:])
 	principal := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	lifetime := strictCheckPinLifetime
 	// A single explicitly started measurement can take ten seconds. Every
@@ -64,21 +42,16 @@ func (authenticator) PrepareStrictCheckSession(r *http.Request) (string, func(co
 		// A read can revalidate several independent, bounded mTLS receipts.
 		lifetime = 10 * time.Second
 	}
-	gen, until := s.haveGen, now.Add(lifetime)
-	if sess.expiry.Before(until) {
-		until = sess.expiry
+	if limit := p.opened.Add(lifetime); limit.Before(p.until) {
+		p.until = limit
 	}
-	id := sess.id
 	pin := func(ctx context.Context, use func() error) error {
 		if ctx == nil || use == nil || ctx.Err() != nil {
 			return errSessionInvalid
 		}
 		s.mu.RLock()
 		defer s.mu.RUnlock()
-		check := s.now()
-		if ctx.Err() != nil || s.closed || !s.loaded || current.Load() != s ||
-			s.haveGen != gen || gen < s.wantGen.Load() ||
-			check.Before(now) || !check.Before(until) || s.revoked.has(id, check) {
+		if ctx.Err() != nil || !p.validLocked() {
 			return errSessionInvalid
 		}
 		return use()

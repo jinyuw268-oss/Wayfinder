@@ -208,8 +208,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var pub *ecdsa.PublicKey
 	id := hello.DeviceID
 	// Delay any disclosure of registration state until proof succeeds.
-	if key, _, e := scoped.ProductProofKey(id, localPrincipal); e == nil {
-		if parsed, keyID, e := publicKey(key); e == nil && keyID == id {
+	grant, grantErr := scoped.PrepareDeviceProof(id, localPrincipal)
+	if grantErr == nil {
+		if parsed, keyID, e := publicKey(grant.PublicKey); e == nil && keyID == id {
 			pub = parsed
 		}
 	}
@@ -222,7 +223,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var reader readSession
-	local, err := scoped.PermitAfterDeviceProof(id, localPrincipal)
+	local, err := scoped.PermitAfterChallenge(grant)
 	if err != nil {
 		refuseProven(inner, scoped, id, localPrincipal)
 		return
@@ -308,10 +309,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // refuseProven names the standing that denied a permit to a phone whose key
 // proof has just verified. Any other denial closes without an explanation.
 func refuseProven(wire *tls.Conn, store *trustprep.Store, id string, p trustprep.Principal) {
-	_, standing, err := store.ProductProofKey(id, p)
-	if err != nil || standing == "" {
+	current, err := store.PrepareDeviceProof(id, p)
+	if err != nil || current.Standing == "" {
 		return
 	}
+	standing := current.Standing
 	if writeFrame(wire, Refusal{Version, "error", string(standing), standing != trustprep.DeviceRevoked}) == nil {
 		_ = wire.CloseWrite()
 	}

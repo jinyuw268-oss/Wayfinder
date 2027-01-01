@@ -31,6 +31,8 @@ type RecoveryEvidence struct {
 	// A successor code may only be confirmed/re-issued from a verified
 	// enrolled device. Empty is valid during the unbound emergency handshake.
 	BoundDeviceID string
+	// The original local permit must remain valid at the durable commit.
+	BoundPermit Permit
 }
 
 type VerifyRecoveryEvidence func(context.Context) (RecoveryEvidence, error)
@@ -331,7 +333,7 @@ func (f *EmergencyRecovery) successor(ctx context.Context, action, code string) 
 		r := n.Recovery
 		device, found := n.Devices[ev.BoundDeviceID]
 		if ctx.Err() != nil || !s.armed || n.Frozen || !ev.valid(now) || !matchingPrincipal(r, ev) || !r.inDate(now) ||
-			!found || device.Revoked || !slices.Equal(r.Scope, device.Scope) || r.Confirmed ||
+			!found || !samePermit(s, ev.BoundPermit, device, now) || !slices.Equal(r.Scope, device.Scope) || r.Confirmed ||
 			r.ActivationDevice != ev.BoundDeviceID || !independentRecoveryKey(n, ev.IndependentKeyID, nil) {
 			return ErrDenied
 		}

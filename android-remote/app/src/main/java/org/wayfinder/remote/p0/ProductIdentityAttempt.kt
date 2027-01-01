@@ -21,6 +21,14 @@ internal class ProductIdentityAttempt(
 ) {
     fun refused(failure: LoginFailure) {
         if (failure.kind !in statedRefusals) return
+        notifyCurrent(failure)
+    }
+
+    fun accessFailure(failure: LoginFailure) {
+        if (signInNeeded(failure)) notifyCurrent(failure)
+    }
+
+    private fun notifyCurrent(failure: LoginFailure) {
         post {
             if (started.matches(current())) withdraw(failure)
         }

@@ -208,9 +208,14 @@ func (f *ReplacementFlow) ConfirmOld(ctx context.Context, ref, newDevice, code s
 // It atomically revokes the old device before offering a one-use invitation.
 // It cannot restore the old device, grant a larger scope, or bypass pairing.
 func (a *Admin) ReplaceLostLocally(ctx context.Context, oldID string, requested []string) (Invitation, error) {
-	if !a.confirmed(ctx, "replace-lost-local") || !digestPattern.MatchString(oldID) {
+	if !digestPattern.MatchString(oldID) {
 		return Invitation{}, ErrDenied
 	}
+	s := a.lockConfirmed(ctx, "replace-lost-local", true)
+	if s == nil {
+		return Invitation{}, ErrDenied
+	}
+	defer s.mu.Unlock()
 	scope := slices.Clone(requested)
 	slices.Sort(scope)
 	if !scopeOK(scope) {
@@ -221,9 +226,6 @@ func (a *Admin) ReplaceLostLocally(ctx context.Context, oldID string, requested 
 		return Invitation{}, ErrUnsafe
 	}
 	ref := hash(raw)
-	s := a.store
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var out Invitation
 	err := s.change("replace-lost-local", oldID, func(n *stored, now time.Time) error {
 		d, found := n.Devices[oldID]

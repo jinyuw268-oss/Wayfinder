@@ -255,15 +255,13 @@ func startProductSession(ctx context.Context, env *ports.Env, path string) (func
 			_ = closeAll()
 		}
 	}()
-	cancelAuth := store.Subscribe(func(ch settings.Change) {
-		if ch.Has(settings.SectionAuth) && trust.FreezeOnAdministrativeChange() != nil {
-			cancel()
-		}
-	})
-	p.clean = append(p.clean, func() error { cancelAuth(); return nil })
-
 	// No network listener, identity check or optional source precedes rollback.
 	p.recoverJournals(life, env.Hub)
+	cancelAuth, err := remote.BindProductAuthentication(life, cancel, store, trust)
+	if err != nil {
+		return nil, err
+	}
+	p.clean = append(p.clean, func() error { cancelAuth(); return nil })
 	ready := new(atomic.Pointer[productOwnerAdmin])
 	localAdmin := p.admin
 	localAdmin.ready = ready

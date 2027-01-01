@@ -39,6 +39,7 @@ package settings
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -133,10 +134,38 @@ type snapshot struct {
 	doc *Document
 	// hashes 文档按文件格式编码后各顶层成员的摘要,用于按部分比较。
 	hashes sectionHashes
+	// authVersion 仅在本进程内比较，能识别通知投递前已改回原值的鉴权数据。
+	authVersion uint64
 	// stamp 已经看过的磁盘主文件;nil 表示当时不存在或读不到。
 	stamp os.FileInfo
 	// diskErr 非空表示 stamp 那一份主文件不能用(原因见错误),内存里的文档来自更早的一版。
 	diskErr error
+}
+
+// CurrentAuthGeneration 仅供本地信任库核对面板身份。使用已发布的整段鉴权摘要，
+// 不读取口令明文，不投递通知，也不在信任库持锁期间回调设置订阅者。
+// 无可用密码、会话密钥或有效的磁盘快照时返回零摘要。磁盘暂时故障不会
+// 伪造密码变更通知，恢复后仍按实际载入的鉴权数据比较。
+func (s *fileStore) CurrentAuthGeneration() ([32]byte, uint64) {
+	cur := s.snap.Load()
+	if cur.diskErr != nil || cur.doc.Auth.PasswordHash == "" || len(cur.doc.Auth.SessionKey) != base64.StdEncoding.EncodedLen(32) {
+		return [32]byte{}, cur.authVersion
+	}
+	key, err := base64.StdEncoding.Strict().DecodeString(cur.doc.Auth.SessionKey)
+	clear(key)
+	if err != nil || len(key) != 32 {
+		return [32]byte{}, cur.authVersion
+	}
+	return cur.hashes[string(SectionAuth)], cur.authVersion
+}
+
+// publish 在同一快照中发布鉴权摘要和进程内版本。调用方持有 op。
+func (s *fileStore) publish(next *snapshot, changed []Section) {
+	next.authVersion = s.snap.Load().authVersion
+	if slices.Contains(changed, SectionAuth) {
+		next.authVersion++
+	}
+	s.snap.Store(next)
 }
 
 type subscriber struct {
@@ -495,7 +524,7 @@ func (s *fileStore) Update(ctx context.Context, fn func(doc *Document) error) (*
 	if err != nil {
 		return nil, err
 	}
-	s.snap.Store(&snapshot{doc: deepCopy(work), hashes: hashes, stamp: fi})
+	s.publish(&snapshot{doc: deepCopy(work), hashes: hashes, stamp: fi}, changed)
 	s.enqueue(Change{Revision: work.Revision, Sections: changed})
 	return work, nil
 }
@@ -580,7 +609,7 @@ func (s *fileStore) reloadLocked() {
 	}
 	// 不能用的这一份连同原因记进快照,文件再变之前不重复读取、不重复记日志。
 	keep := func(stamp os.FileInfo, msg string, err error) {
-		s.snap.Store(&snapshot{doc: cur.doc, hashes: cur.hashes, stamp: stamp, diskErr: err})
+		s.publish(&snapshot{doc: cur.doc, hashes: cur.hashes, stamp: stamp, diskErr: err}, nil)
 		s.log().Error(msg, "file", s.path, "err", err)
 	}
 	if err != nil {
@@ -611,7 +640,7 @@ func (s *fileStore) reloadLocked() {
 	case doc.Revision < cur.doc.Revision:
 		doc.Revision = cur.doc.Revision
 	}
-	s.snap.Store(&snapshot{doc: doc, hashes: hashes, stamp: fi})
+	s.publish(&snapshot{doc: doc, hashes: hashes, stamp: fi}, changed)
 	if len(changed) > 0 {
 		s.enqueue(Change{Revision: doc.Revision, Sections: changed})
 	}

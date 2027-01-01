@@ -4,6 +4,7 @@
 import { effectScope, onScopeDispose, ref, watch, type EffectScope, type Ref, type ShallowRef } from 'vue'
 import { api, type ApiError, type ErrorInfo, type KernelStatus, type OverviewSnapshot, type TrafficSample } from '@/api'
 import { useResource, type Resource } from '@/composables/useResource'
+import { useSession } from '@/composables/useSession'
 import { useStream, type Stream } from '@/composables/useStream'
 import { createRecorder, type TrendData } from './trend'
 
@@ -20,7 +21,14 @@ function sharedSource<T>(factory: () => T): () => T {
   let current: { scope: EffectScope; value: T } | undefined
   let users = 0
   let closeTimer: ReturnType<typeof setTimeout> | undefined
+  const stop = () => {
+    if (closeTimer !== undefined) clearTimeout(closeTimer)
+    closeTimer = undefined
+    current?.scope.stop()
+    current = undefined
+  }
   return () => {
+    const { expired } = useSession()
     users++
     if (closeTimer) {
       clearTimeout(closeTimer)
@@ -28,15 +36,20 @@ function sharedSource<T>(factory: () => T): () => T {
     }
     if (!current) {
       const scope = effectScope(true)
-      current = { scope, value: scope.run(factory) as T }
+      const value = scope.run(() => {
+        // 离开页面后、两秒宽限期内收到失效通知，也不能复用上一会话的缓存。
+        watch(expired, (ended) => {
+          if (ended && users === 0) stop()
+        })
+        return factory()
+      }) as T
+      current = { scope, value }
     }
     onScopeDispose(() => {
       if (--users > 0) return
-      closeTimer = setTimeout(() => {
-        closeTimer = undefined
-        current?.scope.stop()
-        current = undefined
-      }, CLOSE_DELAY_MS)
+      // 页面切换可复用两秒，登录失效时立即丢弃快照和已断开的订阅。
+      if (expired.value) stop()
+      else closeTimer = setTimeout(stop, CLOSE_DELAY_MS)
     })
     return current.value
   }

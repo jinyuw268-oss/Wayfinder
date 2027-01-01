@@ -34,12 +34,13 @@ internal class ConnectionRules(
     val busy: Boolean, val canLock: Boolean, val refreshable: Boolean, val persisted: Boolean,
     val protectedStorage: Boolean, val capture: Boolean,
     private val profileChanged: Boolean = false, private val sessionExpired: Boolean = false,
+    val needsUnbind: Boolean = false,
 ) {
-    val editable = !authorized
+    val editable = !authorized || sessionExpired
     val canSave = signedIn && !persisted
-    val canRestore = !signedIn && persisted
-    val canUnbind = persisted || signedIn
-    val canCheck = signedIn && !authorized
+    val canRestore = !signedIn && persisted && !needsUnbind
+    val canUnbind = persisted || signedIn || needsUnbind
+    val canCheck = signedIn && !authorized && !sessionExpired
 
     fun reason(intent: ConnectionIntent): ConnectionBlock? {
         if (intent == ConnectionIntent.RESTORE)
@@ -55,8 +56,8 @@ internal class ConnectionRules(
         }
     }
 
-    fun accepts(field: ConnectionField) = !busy && !pending && when (field) {
-        ConnectionField.INVITATION, ConnectionField.ALIAS -> signedIn
+    fun accepts(field: ConnectionField) = !busy && !pending && !needsUnbind && when (field) {
+        ConnectionField.INVITATION, ConnectionField.ALIAS -> signedIn && !sessionExpired
         else -> editable
     }
 
@@ -64,11 +65,12 @@ internal class ConnectionRules(
         if (intent == ConnectionIntent.CLOSE_SCAN) return capture
         if (intent == ConnectionIntent.CLOSE_REPORT) return true
         if (busy) return false
-        if (pending && intent !in setOf(ConnectionIntent.VERIFY, ConnectionIntent.SCAN)) return false
+        if (needsUnbind) return intent == ConnectionIntent.UNBIND && canUnbind
+        if (pending && !sessionExpired && intent !in setOf(ConnectionIntent.VERIFY, ConnectionIntent.SCAN)) return false
         return when (intent) {
             ConnectionIntent.GUIDE -> !signedIn
             ConnectionIntent.LOGIN -> editable
-            ConnectionIntent.LOCK -> authorized && canLock
+            ConnectionIntent.LOCK -> authorized && canLock && !sessionExpired
             ConnectionIntent.VERIFY -> canCheck
             ConnectionIntent.RENEW -> reason(intent) == null
             ConnectionIntent.COPY_PUBLIC, ConnectionIntent.PREVIEW_REPORT,
@@ -81,7 +83,7 @@ internal class ConnectionRules(
             ConnectionIntent.SCAN -> true
             ConnectionIntent.CAMERA, ConnectionIntent.PHOTO -> capture
             ConnectionIntent.SETTINGS, ConnectionIntent.MANUAL -> capture
-            ConnectionIntent.SUBMIT -> signedIn
+            ConnectionIntent.SUBMIT -> signedIn && !sessionExpired
             ConnectionIntent.CLOSE_SCAN, ConnectionIntent.CLOSE_REPORT -> true
         }
     }
