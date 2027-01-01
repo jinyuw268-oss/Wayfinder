@@ -24,7 +24,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setSelection
+import androidx.compose.ui.semantics.textSelectionRange
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import java.time.Instant
 import org.wayfinder.remote.p0.CredentialStageIssue
@@ -55,6 +58,9 @@ internal fun WfWriteOnlyField(
     WfSecureEntry(input, enabled, label, errorLabel, maxLength, focus)
 }
 
+private fun CharSequence.isEntryBoundary(offset: Int): Boolean =
+    offset in 0..length && (offset == 0 || offset == length || !Character.isSurrogatePair(this[offset - 1], this[offset]))
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WfSecureEntry(
@@ -73,6 +79,18 @@ internal fun WfSecureEntry(
                 val hidden = AnnotatedString("•".repeat(input.text.length))
                 this[SemanticsProperties.EditableText] = hidden
                 this[SemanticsProperties.InputText] = hidden
+                textSelectionRange = input.selection
+                // The visual password mask uses one dot per code point. Accessibility actions
+                // address the UTF-16 mask above, so do not remap them via the visual mask.
+                setSelection { start, end, _ ->
+                    val text = input.text
+                    if (!enabled || !text.isEntryBoundary(start) || !text.isEntryBoundary(end)) {
+                        return@setSelection false
+                    }
+                    val range = TextRange(start, end)
+                    if (input.selection != range) input.edit { selection = range }
+                    true
+                }
                 contentDescription = label
                 if (errorLabel != null) error(errorLabel)
             },
