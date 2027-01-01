@@ -5,6 +5,7 @@ import java.security.SecureRandom
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,7 +41,9 @@ internal sealed interface SetupReply {
         override fun toString() = "[single-use setup invitation]"
     }
     data object Already : SetupReply
-    data object Bound : SetupReply
+    sealed interface Confirmation : SetupReply
+    data object Bound : Confirmation
+    data object ConfirmReplyLost : Confirmation
 }
 
 private fun JSONObject.exact(vararg names: String) = require(keys().asSequence().toSet() == names.toSet())
@@ -70,7 +73,7 @@ private fun JSONObject.profile(frozen: Boolean): SetupProfile {
     )
 }
 
-private fun JSONObject.reply(deviceId: String): SetupReply = when (val state = text("state")) {
+private fun JSONObject.reply(deviceId: String, action: String): SetupReply = when (val state = text("state")) {
     "available" -> { exact("state"); SetupReply.Available }
     "working" -> { exact("state"); SetupReply.Working }
     "authorize" -> {
@@ -106,6 +109,7 @@ private fun JSONObject.reply(deviceId: String): SetupReply = when (val state = t
         exact("state", "reason")
         val reason = text("reason")
         if (reason == "already") SetupReply.Already
+        else if (action == "confirm" && reason == "confirm_reply_lost") SetupReply.ConfirmReplyLost
         else throw SetupFailure(when (reason) {
             "network" -> SetupIssue.NETWORK
             "denied" -> SetupIssue.DENIED
@@ -184,7 +188,7 @@ internal class TrustedSetupChannel(private val calls: SetupCalls, val deviceId: 
                         throw SetupFailure(SetupIssue.INTERRUPTED)
                     }
                 }
-                val parsed = reply.reply(deviceId)
+                val parsed = reply.reply(deviceId, "open")
                 require(handle.get() in FIRST_HANDLE until LIMIT &&
                     (parsed is SetupReply.Configured || parsed == SetupReply.Available))
                 return parsed
@@ -201,7 +205,7 @@ internal class TrustedSetupChannel(private val calls: SetupCalls, val deviceId: 
             val current = handle.get()
             check(current in FIRST_HANDLE until LIMIT)
             val packet = JSONObject().put("action", action).put("handle", current).apply(details)
-            val parsed = exchange(packet, ByteArray(0)).reply(deviceId)
+            val parsed = exchange(packet, ByteArray(0)).reply(deviceId, action)
             check(current == handle.get())
             return parsed
         } finally { exchanging.set(false) }
@@ -227,16 +231,19 @@ internal class TrustedSetupChannel(private val calls: SetupCalls, val deviceId: 
         require(it is SetupReply.Invited || it == SetupReply.Already)
     }
 
-    fun confirm(ref: String, receipt: PairReceipt) {
+    fun confirm(ref: String, receipt: PairReceipt): SetupReply.Confirmation {
         require(fullDeviceId.matches(ref) && receipt.deviceId == deviceId && inviteConfirmationCode.matches(receipt.code))
         if (!Instant.now().isBefore(receipt.expiresAt)) throw SetupFailure(SetupIssue.CLAIM_EXPIRED)
         try {
-            require(request("confirm") {
+            val reply = request("confirm") {
                 put("ref", ref).put("deviceId", deviceId).put("code", receipt.code)
-            } == SetupReply.Bound)
+            }
+            require(reply is SetupReply.Confirmation)
+            return reply
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
-            // Only a dispatched confirmation may have registered the phone.
-            // A lost response never permits an automatic repeat.
+            // An exception cannot establish whether the confirmation was sent.
             throw SetupFailure(SetupIssue.UNCERTAIN)
         }
     }

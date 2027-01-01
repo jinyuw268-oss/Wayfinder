@@ -11,7 +11,9 @@ import (
 	"errors"
 	"io"
 	"net/netip"
+	"os"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -29,6 +31,9 @@ var (
 	ErrInvalid     = errors.New("invalid local setup request")
 	ErrDenied      = errors.New("local authentication refused")
 	ErrUnavailable = errors.New("local setup unavailable")
+	// ErrConfirmationReplyLost is local evidence of a transport failure
+	// after writing a complete confirm. It says nothing about authorization.
+	ErrConfirmationReplyLost = errors.New("local confirmation reply lost")
 )
 
 // No URL interpretation, host resolution, alternate port, untrusted proxy,
@@ -137,8 +142,11 @@ func (c *Channel) Call(q Request) (Reply, error) {
 	if c.SetDeadline(until) != nil || sendJSON(c, q) != nil {
 		return Reply{}, ErrUnavailable
 	}
-	b, err := readFrame(c, maxFrame)
+	b, err := readResponseFrame(c, maxFrame, q.Action == "confirm")
 	defer clear(b)
+	if err == ErrConfirmationReplyLost {
+		return Reply{}, err
+	}
 	var r Reply
 	if err != nil || json.Unmarshal(b, &r, json.RejectUnknownMembers(true)) != nil || r.State == "" {
 		return Reply{}, ErrUnavailable
@@ -185,9 +193,22 @@ func frame(w io.Writer, b []byte) error {
 	return nil
 }
 func readFrame(r io.Reader, limit int) ([]byte, error) {
+	return readResponseFrame(r, limit, false)
+}
+
+func readResponseFrame(r io.Reader, limit int, sentConfirm bool) ([]byte, error) {
+	// Never classify an invalid frame, authentication error or failed send
+	// as a lost confirmation. A read interrupted mid-frame has no reply.
+	readFailure := func(err error) error {
+		if sentConfirm && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+			errors.Is(err, syscall.ECONNRESET) || errors.Is(err, os.ErrDeadlineExceeded)) {
+			return ErrConfirmationReplyLost
+		}
+		return ErrUnavailable
+	}
 	var h [4]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return nil, ErrUnavailable
+		return nil, readFailure(err)
 	}
 	n := binary.BigEndian.Uint32(h[:])
 	if n == 0 || n > uint32(limit) {
@@ -196,7 +217,7 @@ func readFrame(r io.Reader, limit int) ([]byte, error) {
 	b := make([]byte, int(n))
 	if _, e := io.ReadFull(r, b); e != nil {
 		clear(b)
-		return nil, ErrUnavailable
+		return nil, readFailure(e)
 	}
 	return b, nil
 }

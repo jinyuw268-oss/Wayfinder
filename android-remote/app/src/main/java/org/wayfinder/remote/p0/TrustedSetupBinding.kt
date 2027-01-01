@@ -4,6 +4,7 @@ import java.net.URI
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.wayfinder.remote.p0.ProductRuntime as Runtime
@@ -119,20 +120,26 @@ internal suspend fun signSetupRequest(
         stage(SetupWork.RECHECK) { channel.phones() }
         stage(SetupWork.BIND) { channel.invite(approved.maintain) }
     }
-    if (offer is SetupReply.Invited) {
+    val replyLost = if (offer is SetupReply.Invited) {
         val expected = SetupPairIntent(channel.deviceId, approved.profile.scope)
         val receipt = stage(SetupWork.CLAIM) {
             access.claim(approved.profile.binding, grant, offer.invitation, approved.alias, expected, live)
         }
         require(receipt.alias == approved.alias && expected.accepts(receipt.deviceId, receipt.requestedScope))
-        stage(SetupWork.CONFIRM) { channel.confirm(offer.ref, receipt) }
-    } else require(offer == SetupReply.Already)
-    // Never install a session on a local receipt alone, including when recovering an existing binding.
+        stage(SetupWork.CONFIRM) { channel.confirm(offer.ref, receipt) } == SetupReply.ConfirmReplyLost
+    } else {
+        require(offer == SetupReply.Already)
+        false
+    }
+    // Never repeat the write. Only fresh proof with this login and the original device key
+    // establishes current access, even if the router's acknowledgement was lost.
     stage(SetupWork.CHECK) {
         try {
             access.verify(approved.profile.binding, grant, channel.deviceId, live)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
-            throw SetupFailure(SetupIssue.AUTHORITY)
+            throw SetupFailure(if (replyLost) SetupIssue.UNCERTAIN else SetupIssue.AUTHORITY)
         }
     }
     checkLive()

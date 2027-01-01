@@ -105,6 +105,9 @@ func (b *Bridge) Exchange(raw, secret []byte) (result []byte) {
 }
 func failed(reason string) answer { return answer{Reply: s.Failure(reason)} }
 
+// Local JNI result only. An error string from the wire cannot request recovery.
+const confirmReplyLost = "confirm_reply_lost"
+
 func (b *Bridge) run(q message, secret []byte) answer {
 	if q.Action == "open" {
 		if q.OpeningID <= 0 || q.OpeningID >= 1<<52 || q.Handle != 0 || len(secret) == 0 {
@@ -132,7 +135,14 @@ func (b *Bridge) run(q message, secret []byte) answer {
 	reply, err := op.wire.Call(q.Request)
 	if err != nil {
 		b.Close(q.Handle)
+		if q.Action == "confirm" && err == s.ErrConfirmationReplyLost {
+			return failed(confirmReplyLost)
+		}
 		return failed("network")
+	}
+	if reply.Reason == confirmReplyLost {
+		b.Close(q.Handle)
+		return failed("invalid")
 	}
 	if reply.State == "bound" || reply.State == "cancelled" || reply.State == "error" && reply.Reason != "already" {
 		b.Close(q.Handle)
@@ -190,6 +200,9 @@ func (b *Bridge) open(q message, secret []byte) answer {
 	reply, err := wire.Call(q.Request)
 	if err != nil {
 		return failed("network")
+	}
+	if reply.Reason == confirmReplyLost {
+		return failed("invalid")
 	}
 	switch reply.State {
 	case "error":

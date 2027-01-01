@@ -82,9 +82,32 @@ func (c *Controller) Serve(ctx context.Context, wire *s.Channel, valid func() bo
 			watching = true
 			go watchRevocation(life, cancel, a.profile.Trust, a.device)
 		}
-		if !a.live() || wire.Send(reply) != nil || reply.State == "bound" || reply.State == "cancelled" || reply.State == "error" && reply.Reason != "already" {
+		if !a.live() || wire.Send(reply) != nil {
 			return
 		}
+		if reply.State == "bound" {
+			waitForPhoneClose(wire)
+			return
+		}
+		if reply.State == "cancelled" || reply.State == "error" && reply.Reason != "already" {
+			return
+		}
+	}
+}
+
+// The phone closes after reading the complete receipt. Leave the relay time
+// to deliver queued bytes before teardown closes both directions. Cancellation
+// and revocation still close the transport immediately. Any data ends the wait
+// without decoding another request or changing the committed approval.
+func waitForPhoneClose(wire *s.Channel) {
+	until := time.Now().Add(1500 * time.Millisecond)
+	if wire.End.Before(until) {
+		until = wire.End
+	}
+	// A TLS read can itself write an alert. Bound both directions.
+	if wire.SetDeadline(until) == nil {
+		var extra [1]byte
+		_, _ = wire.Read(extra[:])
 	}
 }
 
