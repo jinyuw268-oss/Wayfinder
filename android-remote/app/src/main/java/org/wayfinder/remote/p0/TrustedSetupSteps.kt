@@ -18,6 +18,7 @@ internal sealed interface SetupStep {
     class Review(
         val host: String, val deviceId: String, val alias: String, val existing: Boolean, val frozen: Boolean,
         val scope: List<String>, val maintenance: List<String>, val issue: SetupIssue? = null,
+        val loginReady: Boolean = false,
     ) : SetupStep
     class Phones(val phones: List<SetupPhone>, val revoked: Boolean = false) : SetupStep
     class Remove(val list: Phones, val phone: SetupPhone) : SetupStep
@@ -46,7 +47,9 @@ internal sealed interface SetupAction {
 /** A one-shot command to the foreground Activity, never routed through saved state or an Intent extra. */
 internal sealed interface SetupEffect {
     class Browse(val uri: URI) : SetupEffect
-    class Check(val request: Pending, val grant: Token) : SetupEffect
+    class Check(val request: SetupGrant) : SetupEffect {
+        val grant get() = request.token
+    }
 }
 
 internal class SetupDisplay(

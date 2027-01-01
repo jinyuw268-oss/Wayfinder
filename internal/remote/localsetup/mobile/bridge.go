@@ -47,12 +47,18 @@ func New() *Bridge {
 }
 
 func (b *Bridge) Close(handle int64) {
+	b.retire(handle, nil)
+}
+
+// Only the operation that actually retires a live handle can report its
+// connection loss. A concurrent close from Android must not request recovery.
+func (b *Bridge) retire(handle int64, expected *operation) bool {
 	b.mu.Lock()
 	if handle > 0 && handle < 1<<52 {
 		if b.opening == handle && b.abort != nil {
 			b.abort()
 			b.mu.Unlock()
-			return
+			return false
 		}
 		// Kotlin may cancel between its atomic registration and entering
 		// JNI. Never let an old cancellation close a later connection.
@@ -73,10 +79,14 @@ func (b *Bridge) Close(handle int64) {
 				b.early[handle] = now.Add(time.Minute)
 			}
 			b.mu.Unlock()
-			return
+			return false
 		}
 	}
 	old := b.active[handle]
+	if expected != nil && old != expected {
+		b.mu.Unlock()
+		return false
+	}
 	delete(b.active, handle)
 	b.mu.Unlock()
 	if old != nil {
@@ -84,6 +94,7 @@ func (b *Bridge) Close(handle int64) {
 		// Do not block lifecycle teardown behind a peer or a pending write.
 		_ = old.wire.NetConn().Close()
 	}
+	return old != nil
 }
 
 func (b *Bridge) Exchange(raw, secret []byte) (result []byte) {
@@ -106,7 +117,15 @@ func (b *Bridge) Exchange(raw, secret []byte) (result []byte) {
 func failed(reason string) answer { return answer{Reply: s.Failure(reason)} }
 
 // Local JNI result only. An error string from the wire cannot request recovery.
-const confirmReplyLost = "confirm_reply_lost"
+const (
+	confirmReplyLost   = "confirm_reply_lost"
+	phonesDisconnected = "phones_disconnected"
+)
+
+func localOnly(reply s.Reply) bool {
+	return reply.Reason == confirmReplyLost || reply.Reason == phonesDisconnected ||
+		reply.State == confirmReplyLost || reply.State == phonesDisconnected
+}
 
 func (b *Bridge) run(q message, secret []byte) answer {
 	if q.Action == "open" {
@@ -134,13 +153,16 @@ func (b *Bridge) run(q message, secret []byte) answer {
 	}
 	reply, err := op.wire.Call(q.Request)
 	if err != nil {
-		b.Close(q.Handle)
+		owned := b.retire(q.Handle, op)
+		if q.Action == "phones" && err == s.ErrPhonesDisconnected && owned && time.Now().Before(op.wire.End) {
+			return failed(phonesDisconnected)
+		}
 		if q.Action == "confirm" && err == s.ErrConfirmationReplyLost {
 			return failed(confirmReplyLost)
 		}
 		return failed("network")
 	}
-	if reply.Reason == confirmReplyLost {
+	if localOnly(reply) {
 		b.Close(q.Handle)
 		return failed("invalid")
 	}
@@ -201,7 +223,7 @@ func (b *Bridge) open(q message, secret []byte) answer {
 	if err != nil {
 		return failed("network")
 	}
-	if reply.Reason == confirmReplyLost {
+	if localOnly(reply) {
 		return failed("invalid")
 	}
 	switch reply.State {

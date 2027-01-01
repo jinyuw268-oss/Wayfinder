@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.net.URI
+import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class SetupCapture { CAMERA, LIVE, PHOTO }
+
+/** Retain only the validated sign-in and its original target, never authorization to write. */
+private class SetupReconnect(
+    val grant: SetupGrant, private val original: SetupProfile, private val device: String, val start: Long,
+) {
+    val keepMillis = Duration.between(Instant.now(), grant.token.exp.minusSeconds(30)).toMillis()
+        .coerceIn(0L, 180_000L)
+
+    fun valid(now: Long) = now - start in 0 until keepMillis &&
+        Instant.now().isBefore(grant.token.exp.minusSeconds(30))
+
+    fun matches(id: String, profile: SetupProfile): Boolean =
+        device == id && !profile.frozen && profile.binding == original.binding &&
+            profile.binding == grant.binding && profile.clientId == original.clientId &&
+            profile.scope == original.scope && profile.maintenance == original.maintenance
+}
 
 internal class TrustedSetupViewModel : ViewModel() {
     var presentation by mutableStateOf<SetupStep?>(null)
@@ -65,9 +82,16 @@ internal class TrustedSetupFlow(
     private var link: SetupLink? = null
     private var zone: String? = null
     private var login: SetupLogin? = null
+    private var loginDeadline: Job? = null
+    private var reconnect: SetupReconnect? = null
+    private var reconnectDeadline: Job? = null
+    @Volatile private var foreground = Any()
     private var accepted: URI? = null
     private var external = false
-    val awaitingBrowser: Boolean get() = attempt != null && (external || accepted != null)
+    // A browser or an authenticator can briefly return to the activity without
+    // delivering a callback. Keep the original path only for the launched login.
+    val awaitingBrowser: Boolean get() = attempt != null &&
+        (external || accepted != null || step is SetupStep.Access && login != null && effect == null)
     @Volatile private var active = false
 
     fun begin(address: SetupLocator, credentials: SetupOwner) {
@@ -80,7 +104,7 @@ internal class TrustedSetupFlow(
     fun resume() {
         active = true
         external = false
-        if (step == null || !valid()) return
+        if (step == null || !valid() || expireLogin()) return
         val callback = accepted
         if (callback != null) {
             accepted = null
@@ -93,23 +117,30 @@ internal class TrustedSetupFlow(
 
     fun pause() {
         active = false
+        foreground = Any()
         poll?.cancel()
         poll = null
+        if (reconnect != null) fail(SetupIssue.RECHECK_PAUSED)
     }
 
     fun stopped(changing: Boolean, locked: Boolean) {
+        if (reconnect != null) return fail(SetupIssue.RECHECK_PAUSED)
         if (attempt == null) return
-        if (!locked && (changing || external || accepted != null)) return
-        fail(interruption())
+        if (!locked && (changing || awaitingBrowser)) return
+        fail(interruption(recheck = SetupIssue.RECHECK_PAUSED))
     }
 
     fun changedNetwork() {
-        if (attempt != null) fail(interruption())
+        if (reconnect != null) fail(SetupIssue.RECHECK_NETWORK)
+        else if (attempt != null) fail(interruption(recheck = SetupIssue.RECHECK_NETWORK))
     }
 
-    private fun interruption(otherwise: SetupIssue = SetupIssue.INTERRUPTED): SetupIssue = when ((step as? SetupStep.Waiting)?.work) {
+    private fun interruption(
+        otherwise: SetupIssue = SetupIssue.INTERRUPTED,
+        recheck: SetupIssue = if (otherwise == SetupIssue.EXPIRED) SetupIssue.RECHECK_EXPIRED else SetupIssue.LOCAL_INTERRUPTED,
+    ): SetupIssue = when ((step as? SetupStep.Waiting)?.work) {
         SetupWork.REDEEM -> SetupIssue.LOGIN_INTERRUPTED
-        SetupWork.RECHECK -> SetupIssue.LOCAL_INTERRUPTED
+        SetupWork.RECHECK -> recheck
         SetupWork.BIND -> SetupIssue.INVITE_INTERRUPTED
         SetupWork.CLAIM -> SetupIssue.CLAIM_INTERRUPTED
         SetupWork.CONFIRM, SetupWork.THAW, SetupWork.APPLY -> SetupIssue.UNCERTAIN
@@ -135,8 +166,8 @@ internal class TrustedSetupFlow(
         effect = null
         profile = null
         alias = ""
-        login = null
-        accepted = null
+        discardLogin()
+        discardReconnect()
         link = null
         zone = null
         external = false
@@ -145,13 +176,36 @@ internal class TrustedSetupFlow(
     }
 
     private fun fail(reason: SetupIssue) {
+        val passwordRejected = reason == SetupIssue.DENIED &&
+            (step as? SetupStep.Waiting)?.work == SetupWork.VERIFY
         clear(cancel = true)
-        step = if (reason == SetupIssue.DENIED) SetupStep.Password(reason) else SetupStep.Stopped(reason)
+        step = when {
+            passwordRejected -> SetupStep.Password(reason)
+            reason == SetupIssue.DENIED -> SetupStep.Stopped(SetupIssue.REQUEST_REFUSED)
+            else -> SetupStep.Stopped(reason)
+        }
+    }
+
+    private fun loginProblem(failure: LoginFailure): SetupIssue = when (failure.label) {
+        FailureLabel.CALLBACK_EXPIRED, FailureLabel.TOKEN_EXPIRED -> SetupIssue.LOGIN_EXPIRED
+        FailureLabel.OAUTH_NETWORK -> SetupIssue.LOGIN_INTERRUPTED
+        FailureLabel.CODE_EXCHANGE -> when (failure.kind) {
+            FailureKind.NETWORK -> SetupIssue.LOGIN_INTERRUPTED
+            FailureKind.ACCESS_REJECTED -> SetupIssue.LOGIN_REJECTED
+            FailureKind.SERVICE_UNAVAILABLE -> SetupIssue.LOGIN_SERVICE
+            else -> SetupIssue.LOGIN_RESPONSE
+        }
+        FailureLabel.TOKEN_RESPONSE -> SetupIssue.LOGIN_RESPONSE
+        else -> SetupIssue.ACCESS
     }
 
     private fun valid(): Boolean {
         if (owner?.current?.invoke() != true) {
             exit()
+            return false
+        }
+        if (reconnect?.valid(elapsed()) == false) {
+            fail(SetupIssue.LOGIN_EXPIRED)
             return false
         }
         if (attempt?.live() == false) {
@@ -188,7 +242,7 @@ internal class TrustedSetupFlow(
                 work(SetupWork.APPLY, { it.channel.select(event.zone, event.freeConfirmed) }, ::advanceCloud)
             }
             SetupAction.Thaw -> if (shown is SetupStep.Review && shown.frozen) thaw()
-            SetupAction.Phones -> if (shown is SetupStep.Review)
+            SetupAction.Phones -> if (shown is SetupStep.Review && reconnect == null)
                 work(SetupWork.PHONES, { it.channel.phones() }) { step = SetupStep.Phones(it) }
             is SetupAction.Remove -> if (shown is SetupStep.Phones && !event.phone.self && event.phone in shown.phones)
                 step = SetupStep.Remove(shown, event.phone)
@@ -215,6 +269,11 @@ internal class TrustedSetupFlow(
             if (pending === attempt) fail(interruption(SetupIssue.EXPIRED))
         }
         work(SetupWork.VERIFY, { it.open(address, password) }) { reply ->
+            val saved = reconnect
+            if (saved != null && (reply !is SetupReply.Configured || !saved.matches(pending.id, reply.profile))) {
+                fail(SetupIssue.RECONNECT_MISMATCH)
+                return@work
+            }
             when (reply) {
                 SetupReply.Available -> step = SetupStep.Available()
                 is SetupReply.Configured -> configured(reply.profile)
@@ -261,14 +320,18 @@ internal class TrustedSetupFlow(
     private fun configured(value: SetupProfile) {
         profile = value
         alias = requireNotNull(owner).phoneName + " · " + requireNotNull(attempt).id.take(6)
-        review()
+        if (value.frozen) review()
+        else work(SetupWork.VERIFY, { it.checkEnrollment(value) }) {
+            if (reconnect != null && requireNotNull(attempt).existing) fail(SetupIssue.RECONNECT_MISMATCH)
+            else review()
+        }
     }
 
     private fun review(issue: SetupIssue? = null) {
         val router = requireNotNull(profile)
         val current = requireNotNull(attempt)
-        step = SetupStep.Review(router.host, current.id, alias, current.existing, router.frozen,
-            router.scope, router.maintenance, issue)
+        step = SetupStep.Review(router.host, current.id, alias, !router.frozen && current.existing, router.frozen,
+            router.scope, router.maintenance, issue, loginReady = reconnect != null)
     }
 
     private fun thaw() {
@@ -279,11 +342,48 @@ internal class TrustedSetupFlow(
     }
 
     private fun beginLogin(consent: SetupConsent) {
+        val resume = reconnect
+        if (resume != null) {
+            val current = requireNotNull(attempt)
+            if (consent.existing || !resume.matches(current.id, consent.profile))
+                return fail(SetupIssue.RECONNECT_MISMATCH)
+            if (!resume.valid(elapsed())) return fail(SetupIssue.LOGIN_EXPIRED)
+            discardReconnect()
+            val interval = foreground
+            task(SetupWork.RECHECK, { session ->
+                resumeSetupRequest(session, consent, resume.grant, io,
+                    { active && foreground === interval && session.live() }, { resume.valid(elapsed()) }, ::showStage)
+            }, ::finishSetup)
+            return
+        }
         work(SetupWork.SIGN_IN, { SetupLogin(it.access.begin(consent.profile), consent) }) { started ->
             login = started
             step = SetupStep.Access()
             effect = SetupEffect.Browse(started.request.browser)
+            loginDeadline = scope.launch {
+                delay(Duration.between(Instant.now(), started.request.expiresAt).toMillis().coerceIn(1L, 600_000L))
+                if (login === started) expireLogin(force = true)
+            }
         }
+    }
+
+    private fun discardLogin() {
+        loginDeadline?.cancel()
+        loginDeadline = null
+        login = null
+        accepted = null
+    }
+
+    private fun expireLogin(force: Boolean = false): Boolean {
+        val pending = login ?: return false
+        if (!force && Instant.now().isBefore(pending.request.expiresAt)) return false
+        if (active) {
+            discardLogin()
+            external = false
+            effect = null
+            review(SetupIssue.LOGIN_EXPIRED)
+        } else fail(SetupIssue.LOGIN_EXPIRED)
+        return true
     }
 
     private fun reopen(shown: SetupStep) {
@@ -294,12 +394,7 @@ internal class TrustedSetupFlow(
                 effect = SetupEffect.Browse(requireNotNull(link).uri)
             }
             is SetupStep.Access -> {
-                val request = requireNotNull(login)
-                if (Instant.now().isBefore(request.request.expiresAt)) effect = SetupEffect.Browse(request.request.browser)
-                else {
-                    login = null
-                    review(SetupIssue.ACCESS)
-                }
+                if (!expireLogin()) effect = SetupEffect.Browse(requireNotNull(login).request.browser)
             }
             else -> Unit
         }
@@ -309,8 +404,7 @@ internal class TrustedSetupFlow(
     private fun enrollAuthenticator() {
         if (external || effect != null || action != null) return
         val router = profile?.takeUnless { it.frozen } ?: return
-        login = null
-        accepted = null
+        discardLogin()
         review()
         effect = SetupEffect.Browse(router.authenticatorEnrollment)
     }
@@ -318,14 +412,15 @@ internal class TrustedSetupFlow(
     /** A malformed or unrelated external Intent never consumes an outstanding login. */
     fun callback(raw: String) {
         val pending = login ?: return
-        if (step !is SetupStep.Access || accepted != null || effect != null || raw.length > 8448 || !valid()) return
+        if (step !is SetupStep.Access || accepted != null || effect != null || raw.length > 8448 ||
+            !valid() || expireLogin()) return
         val uri = runCatching { URI(raw) }.getOrNull() ?: return
         val rejected = runCatching { callbackCode(pending.request, uri, Instant.now()) }.exceptionOrNull()
         if (rejected != null) {
             // Only a denial carrying this exact state can end the pending request.
             if (rejected is LoginFailure && rejected.label == FailureLabel.CALLBACK_DECLINED) {
                 external = false
-                login = null
+                discardLogin()
                 review(SetupIssue.ACCESS)
             }
             return
@@ -336,14 +431,42 @@ internal class TrustedSetupFlow(
 
     private fun finishLogin(uri: URI) {
         val issued = login ?: return
-        login = null
+        discardLogin()
+        val interval = foreground
         task(SetupWork.REDEEM, { current ->
-            signSetupRequest(current, issued, uri, io, { active && current.live() }) { stage ->
-                step = SetupStep.Waiting(stage)
+            signSetupRequest(current, issued, uri, io, { active && foreground === interval && current.live() }, ::showStage)
+        }) { result ->
+            if (result is SetupResult.Disconnected && (!active || interval !== foreground))
+                fail(SetupIssue.RECHECK_PAUSED)
+            else finishSetup(result)
+        }
+    }
+
+    private fun showStage(work: SetupWork) { step = SetupStep.Waiting(work) }
+
+    private fun discardReconnect() {
+        reconnectDeadline?.cancel()
+        reconnectDeadline = null
+        reconnect = null
+    }
+
+    private fun finishSetup(result: SetupResult) {
+        when (result) {
+            is SetupResult.Verified -> {
+                showStage(SetupWork.CHECK)
+                effect = SetupEffect.Check(result.grant)
             }
-        }) { grant ->
-            step = SetupStep.Waiting(SetupWork.CHECK)
-            effect = SetupEffect.Check(issued.request, grant)
+            is SetupResult.Disconnected -> {
+                val saved = SetupReconnect(result.grant, requireNotNull(profile), requireNotNull(attempt).id, elapsed())
+                if (!saved.valid(elapsed())) return fail(SetupIssue.LOGIN_EXPIRED)
+                clear(cancel = true)
+                reconnect = saved
+                reconnectDeadline = scope.launch {
+                    delay(saved.keepMillis)
+                    if (reconnect === saved) fail(SetupIssue.LOGIN_EXPIRED)
+                }
+                step = SetupStep.Password(SetupIssue.RECONNECT)
+            }
         }
     }
 
@@ -392,9 +515,13 @@ internal class TrustedSetupFlow(
                 when {
                     kind == SetupWork.REVOKE -> fail(SetupIssue.REVOKE_UNKNOWN)
                     kind == SetupWork.SIGN_IN && session.live() -> review(SetupIssue.ACCESS)
-                    kind == SetupWork.REDEEM && failure is SetupFailure &&
-                        failure.issue == SetupIssue.INTERRUPTED -> fail(interruption())
-                    kind == SetupWork.REDEEM && (step as? SetupStep.Waiting)?.work == SetupWork.CLAIM &&
+                    kind == SetupWork.REDEEM && failure is LoginFailure &&
+                        (step as? SetupStep.Waiting)?.work == SetupWork.REDEEM &&
+                        active && session.live() -> review(loginProblem(failure))
+                    failure is SetupReadDisconnected -> fail(interruption(SetupIssue.NETWORK))
+                    (kind == SetupWork.REDEEM || kind == SetupWork.RECHECK) && failure is SetupFailure &&
+                        failure.issue == SetupIssue.INTERRUPTED -> fail(interruption(recheck = SetupIssue.RECHECK_PAUSED))
+                    (step as? SetupStep.Waiting)?.work == SetupWork.CLAIM &&
                         (failure is LoginFailure || failure is java.io.IOException) ->
                         fail(SetupIssue.CLAIM_INTERRUPTED)
                     failure is SetupFailure &&

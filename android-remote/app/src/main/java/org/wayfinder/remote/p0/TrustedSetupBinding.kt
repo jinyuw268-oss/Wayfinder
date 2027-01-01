@@ -91,15 +91,26 @@ internal class SetupLogin(val request: Pending, val consent: SetupConsent) {
     override fun toString() = "[private setup sign-in]"
 }
 
-/** No invitation is requested during browser login. The one-use deadline covers only machine work. */
-internal suspend fun signSetupRequest(
-    current: SetupAttempt, login: SetupLogin, callback: URI, io: CoroutineDispatcher,
-    live: () -> Boolean, show: (SetupWork) -> Unit,
-): Token {
+/** A redeemed grant has no reason to retain a verifier, browser URI, state or callback. */
+internal class SetupGrant(request: Pending, val token: Token) {
+    val binding = request.binding
+    val metadata = request.metadata
+    val clientId = request.clientId
+    override fun toString() = "[private setup grant]"
+}
+
+internal sealed interface SetupResult {
+    class Verified(val grant: SetupGrant) : SetupResult
+    class Disconnected(val grant: SetupGrant) : SetupResult
+}
+
+private class SetupStages(
+    private val io: CoroutineDispatcher, val live: () -> Boolean, private val show: (SetupWork) -> Unit,
+) {
     fun checkLive() { if (!live()) throw SetupFailure(SetupIssue.INTERRUPTED) }
+
     // Publish each stage on the foreground owner before dispatching any I/O.
-    // A late result after a network change or stop cannot start the next stage.
-    suspend fun <T> stage(kind: SetupWork, call: () -> T): T {
+    suspend fun <T> run(kind: SetupWork, call: () -> T): T {
         checkLive()
         show(kind)
         return withContext(io) {
@@ -107,33 +118,65 @@ internal suspend fun signSetupRequest(
             call()
         }
     }
+}
+
+/** No invitation is requested during browser login. The one-use deadline covers only machine work. */
+internal suspend fun signSetupRequest(
+    current: SetupAttempt, login: SetupLogin, callback: URI, io: CoroutineDispatcher,
+    live: () -> Boolean, show: (SetupWork) -> Unit,
+): SetupResult {
+    val stages = SetupStages(io, live, show)
+    val grant = stages.run(SetupWork.REDEEM) {
+        callbackCode(login.request, callback, Instant.now())
+        SetupGrant(login.request, current.access.redeem(login.request, callback))
+    }
+    return stages.complete(current, login.consent, grant, freshReconnect = null)
+}
+
+internal suspend fun resumeSetupRequest(
+    current: SetupAttempt, consent: SetupConsent, grant: SetupGrant, io: CoroutineDispatcher,
+    live: () -> Boolean, freshReconnect: () -> Boolean, show: (SetupWork) -> Unit,
+): SetupResult = SetupStages(io, live, show).complete(current, consent, grant, freshReconnect)
+
+private suspend fun SetupStages.complete(
+    current: SetupAttempt, approved: SetupConsent, result: SetupGrant, freshReconnect: (() -> Boolean)?,
+): SetupResult {
+    checkLive()
+    require(approved.profile.binding == result.binding)
     val channel = current.channel
     val access = current.access
-    val approved = login.consent
-    val grant = stage(SetupWork.REDEEM) {
-        callbackCode(login.request, callback, Instant.now())
-        access.redeem(login.request, callback)
-    }
+    val grant = result.token
     val offer = if (approved.existing) SetupReply.Already else {
-        // Check the original authenticated channel and enrollment epoch after
-        // the browser round trip, before asking the router to change anything.
-        stage(SetupWork.RECHECK) { channel.phones() }
-        stage(SetupWork.BIND) { channel.invite(approved.maintain) }
+        // Only the native transport can report this read-only disconnect. An
+        // invalid response, epoch change or any subsequent write is terminal.
+        val registered = try {
+            run(SetupWork.RECHECK) { current.registered() }
+        } catch (lost: SetupReadDisconnected) {
+            checkLive()
+            if (freshReconnect == null) return SetupResult.Disconnected(result)
+            throw lost
+        }
+        if (registered && freshReconnect != null) throw SetupFailure(SetupIssue.RECONNECT_MISMATCH)
+        if (registered) SetupReply.Already else run(SetupWork.BIND) {
+            // A long read must not let a continuation outlive its deadline.
+            if (freshReconnect?.invoke() == false) throw SetupFailure(SetupIssue.LOGIN_EXPIRED)
+            channel.invite(approved.maintain)
+        }
     }
     val replyLost = if (offer is SetupReply.Invited) {
         val expected = SetupPairIntent(channel.deviceId, approved.profile.scope)
-        val receipt = stage(SetupWork.CLAIM) {
+        val receipt = run(SetupWork.CLAIM) {
             access.claim(approved.profile.binding, grant, offer.invitation, approved.alias, expected, live)
         }
         require(receipt.alias == approved.alias && expected.accepts(receipt.deviceId, receipt.requestedScope))
-        stage(SetupWork.CONFIRM) { channel.confirm(offer.ref, receipt) } == SetupReply.ConfirmReplyLost
+        run(SetupWork.CONFIRM) { channel.confirm(offer.ref, receipt) } == SetupReply.ConfirmReplyLost
     } else {
         require(offer == SetupReply.Already)
         false
     }
     // Never repeat the write. Only fresh proof with this login and the original device key
     // establishes current access, even if the router's acknowledgement was lost.
-    stage(SetupWork.CHECK) {
+    run(SetupWork.CHECK) {
         try {
             access.verify(approved.profile.binding, grant, channel.deviceId, live)
         } catch (cancelled: CancellationException) {
@@ -143,7 +186,7 @@ internal suspend fun signSetupRequest(
         }
     }
     checkLive()
-    return grant
+    return SetupResult.Verified(result)
 }
 
 /** Native connection and browser exchange for one verification. It cannot be opened a second time. */
@@ -153,7 +196,8 @@ internal class SetupAttempt(private val owner: SetupOwner, private val elapsed: 
     private val tunnel = AtomicReference<TrustedSetupChannel?>()
     val access = owner.access()
     private lateinit var phone: SetupDevice
-    val existing get() = phone.saved != null
+    private var enrollment: Boolean? = null
+    val existing get() = checkNotNull(enrollment)
     val id get() = phone.id
     val channel get() = requireNotNull(tunnel.get())
 
@@ -176,6 +220,22 @@ internal class SetupAttempt(private val owner: SetupOwner, private val elapsed: 
             }
             return reply
         } finally { password.fill(0) }
+    }
+
+    // A saved connection pins the router, but an earlier login may have ended before approval.
+    // Conversely the router may have approved this key before the phone received its receipt.
+    fun checkEnrollment(profile: SetupProfile) {
+        check(!profile.frozen && enrollment == null)
+        if (phone.saved != null && phone.saved != profile.binding) throw SetupFailure(SetupIssue.SAVED)
+        enrollment = registered()
+    }
+
+    fun registered(): Boolean = try {
+        channel.phones().any { it.self }
+    } catch (failure: SetupFailure) {
+        // This query runs only after authentication. A refusal is not a password failure.
+        if (failure.issue == SetupIssue.DENIED) throw SetupFailure(SetupIssue.UNAVAILABLE)
+        throw failure
     }
 
     fun retire(cancel: Boolean, release: (() -> Unit) -> Unit) {

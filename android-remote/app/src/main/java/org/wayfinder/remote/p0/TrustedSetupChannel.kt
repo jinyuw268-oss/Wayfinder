@@ -24,11 +24,14 @@ internal object TrustedSetupNative : SetupCalls {
 internal enum class SetupIssue {
     INVALID, NETWORK, DENIED, EXPIRED, UNAVAILABLE, CONFLICT, UNSUPPORTED, BUSY,
     SAVED, ACCESS, BROWSER, INTERRUPTED, UNCERTAIN, REVOKE_UNKNOWN, AUTHORITY,
+    REQUEST_REFUSED, LOGIN_EXPIRED, LOGIN_REJECTED, LOGIN_SERVICE, LOGIN_RESPONSE,
+    RECONNECT, RECONNECT_MISMATCH, RECHECK_EXPIRED, RECHECK_NETWORK, RECHECK_PAUSED,
     LOGIN_INTERRUPTED, LOCAL_INTERRUPTED, INVITE_INTERRUPTED, CLAIM_INTERRUPTED, CLAIM_EXPIRED,
     CF_AUTH, CF_ACCOUNT_MFA, CF_ACCOUNT, CF_FREE, CF_LOGIN_MFA, CF_LAUNCHER, CF_ZONE, CF_CLOUD, CF_INSTALL, CF_CLEANUP,
 }
 
 internal class SetupFailure(val issue: SetupIssue) : Exception()
+internal class SetupReadDisconnected : Exception()
 
 internal sealed interface SetupReply {
     data object Available : SetupReply
@@ -110,6 +113,7 @@ private fun JSONObject.reply(deviceId: String, action: String): SetupReply = whe
         val reason = text("reason")
         if (reason == "already") SetupReply.Already
         else if (action == "confirm" && reason == "confirm_reply_lost") SetupReply.ConfirmReplyLost
+        else if (action == "phones" && reason == "phones_disconnected") throw SetupReadDisconnected()
         else throw SetupFailure(when (reason) {
             "network" -> SetupIssue.NETWORK
             "denied" -> SetupIssue.DENIED

@@ -126,8 +126,12 @@ private fun PasswordEntry(step: SetupStep.Password, send: (SetupAction) -> Unit)
         WfFullColumn {
             WfContentCard {
                 WfSectionTitle(R.string.wf_setup_verify_title)
-                Text(stringResource(R.string.wf_setup_verify_help))
-                step.issue?.let { SetupMessage(it) }
+                if (step.issue == SetupIssue.RECONNECT) {
+                    Text(stringResource(R.string.wf_setup_reconnect), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                } else {
+                    Text(stringResource(R.string.wf_setup_verify_help))
+                    step.issue?.let { SetupMessage(it) }
+                }
                 WfRouterPassword(input, !discard, invalid, reveal) { reveal = it }
                 WfAction(R.string.wf_setup_verify, enabled = !discard && input.text.isNotEmpty()) {
                     reveal = false
@@ -246,13 +250,15 @@ private fun BindingReview(step: SetupStep.Review, view: SetupDisplay, send: (Set
                     else R.string.wf_setup_unavailable_lock))
             }
             if (!view.protectedStorage) Text(stringResource(R.string.wf_host_save_security_required))
-            Text(stringResource(R.string.wf_setup_bind_help), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(if (step.loginReady) R.string.wf_setup_reconnect_review else R.string.wf_setup_bind_help),
+                style = MaterialTheme.typography.bodyMedium)
             WfAction(if (step.existing) R.string.wf_setup_sign_in else R.string.wf_setup_confirm) {
                 send(SetupAction.Bind(maintain = maintain && view.canConfirm))
             }
         }
     }
-    if (!step.frozen) WfAction(R.string.wf_setup_phones, primary = false) { send(SetupAction.Phones) }
+    if (!step.frozen && !step.loginReady)
+        WfAction(R.string.wf_setup_phones, primary = false) { send(SetupAction.Phones) }
 }
 
 @Composable
@@ -321,7 +327,17 @@ private val SetupIssue.label: Int get() = when (this) {
     SetupIssue.BROWSER -> R.string.wf_setup_browser
     SetupIssue.INTERRUPTED -> R.string.wf_setup_interrupted
     SetupIssue.LOGIN_INTERRUPTED -> R.string.wf_setup_login_interrupted
+    SetupIssue.REQUEST_REFUSED -> R.string.wf_setup_request_refused
+    SetupIssue.LOGIN_EXPIRED -> R.string.wf_setup_login_expired
+    SetupIssue.LOGIN_REJECTED -> R.string.wf_setup_login_rejected
+    SetupIssue.LOGIN_SERVICE -> R.string.wf_setup_login_service
+    SetupIssue.LOGIN_RESPONSE -> R.string.wf_setup_login_response
     SetupIssue.LOCAL_INTERRUPTED -> R.string.wf_setup_local_interrupted
+    SetupIssue.RECONNECT -> R.string.wf_setup_reconnect
+    SetupIssue.RECONNECT_MISMATCH -> R.string.wf_setup_reconnect_mismatch
+    SetupIssue.RECHECK_EXPIRED -> R.string.wf_setup_recheck_expired
+    SetupIssue.RECHECK_NETWORK -> R.string.wf_setup_recheck_network
+    SetupIssue.RECHECK_PAUSED -> R.string.wf_setup_recheck_paused
     SetupIssue.INVITE_INTERRUPTED -> R.string.wf_setup_invite_interrupted
     SetupIssue.CLAIM_INTERRUPTED -> R.string.wf_setup_claim_interrupted
     SetupIssue.CLAIM_EXPIRED -> R.string.wf_setup_claim_expired

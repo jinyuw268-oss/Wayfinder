@@ -5,13 +5,17 @@ import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.concurrent.TimeUnit
+import okhttp3.ConnectionPool
 import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.Buffer
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -20,6 +24,15 @@ private val random = SecureRandom()
 private fun secret(): String = ByteArray(32).also(random::nextBytes).url64()
 
 internal fun pkce(verifier: String): String = sha256(verifier.toByteArray(Charsets.US_ASCII)).url64()
+
+// retryOnConnectionFailure(false) alone does not prevent OkHttp following
+// a 503 with Retry-After: 0. An authorization code must never be replayed.
+private class AuthorizationCodeBody(private val form: FormBody) : RequestBody() {
+    override fun isOneShot() = true
+    override fun contentType() = form.contentType()
+    override fun contentLength() = form.contentLength()
+    override fun writeTo(sink: BufferedSink) = form.writeTo(sink)
+}
 
 internal class Token private constructor(private val access: String, val refresh: String?, val exp: Instant) {
     fun authorize(request: Request.Builder): Request.Builder {
@@ -136,7 +149,22 @@ internal class OAuth(private val http: OkHttpClient) {
             .add("client_id",pending.clientId).add("redirect_uri",CALLBACK)
             .add("code",code).add("code_verifier",pending.verifier)
             .add("resource",pending.metadata.resource.toString())
-        return Token.from(json(Request.Builder().url(pending.metadata.token.toString()).post(form.build()).build(), FailureLabel.CODE_EXCHANGE))
+        val request = Request.Builder().url(pending.metadata.token.toString())
+            .post(AuthorizationCodeBody(form.build())).build()
+        // The browser may have been open for several minutes. Do not reuse
+        // the registration socket, or evict another session's connections.
+        // newBuilder retains this client's TLS, proxy and timeout policies.
+        val exchange = http.newBuilder().connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false).build()
+        val reply = json(request, FailureLabel.CODE_EXCHANGE, exchange)
+        return try {
+            // Android's optString would also stringify null, objects and numbers.
+            require(reply.opt("access_token") is String)
+            require(!reply.has("refresh_token") || reply.opt("refresh_token") is String)
+            Token.from(reply)
+        } catch (_: Exception) {
+            throw invalidResponse(FailureLabel.CODE_EXCHANGE)
+        }
     }
 
     fun refresh(metadata: Metadata, clientId: String, token: Token): Token {
@@ -157,15 +185,18 @@ internal class OAuth(private val http: OkHttpClient) {
         return Token.from(json(Request.Builder().url(metadata.token.toString()).post(form.build()).build(), FailureLabel.REFRESH_DENIED),old)
     }
 
-    private fun json(req: Request, stage: FailureLabel): JSONObject = try {
-        http.newCall(req).execute().use { r ->
+    private fun invalidResponse(stage: FailureLabel) = if (stage == FailureLabel.CODE_EXCHANGE)
+        LoginFailure(FailureLabel.TOKEN_RESPONSE, detail = stage) else LoginFailure(stage)
+
+    private fun json(req: Request, stage: FailureLabel, client: OkHttpClient = http): JSONObject = try {
+        client.newCall(req).execute().use { r ->
             if (!r.isSuccessful) throw LoginFailure(stage, oauthFailureKind(r.code))
-            val source = (r.body ?: throw LoginFailure(stage)).source()
+            val source = (r.body ?: throw invalidResponse(stage)).source()
             val raw = Buffer()
             while (raw.size <= JSON_LIMIT) {
                 if (source.read(raw, minOf(4096L, JSON_LIMIT + 1L - raw.size)) == -1L) break
             }
-            if (raw.size > JSON_LIMIT) throw LoginFailure(stage)
+            if (raw.size > JSON_LIMIT) throw invalidResponse(stage)
             JSONObject(raw.readUtf8())
         }
     } catch (failure: LoginFailure) {
@@ -173,7 +204,7 @@ internal class OAuth(private val http: OkHttpClient) {
     } catch (_: IOException) {
         throw LoginFailure(FailureLabel.OAUTH_NETWORK, FailureKind.NETWORK, detail = stage)
     } catch (_: Exception) {
-        throw LoginFailure(stage)
+        throw invalidResponse(stage)
     }
 
     private fun oauthFailureKind(status: Int) = when (status) {

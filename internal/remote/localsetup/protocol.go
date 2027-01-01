@@ -10,6 +10,7 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"io"
+	"net"
 	"net/netip"
 	"os"
 	"strings"
@@ -34,6 +35,9 @@ var (
 	// ErrConfirmationReplyLost is local evidence of a transport failure
 	// after writing a complete confirm. It says nothing about authorization.
 	ErrConfirmationReplyLost = errors.New("local confirmation reply lost")
+	// ErrPhonesDisconnected is local evidence only. No response bytes were
+	// received for the read-only request on the established channel.
+	ErrPhonesDisconnected = errors.New("local phone list connection lost")
 )
 
 // No URL interpretation, host resolution, alternate port, untrusted proxy,
@@ -130,7 +134,7 @@ func (c *Channel) Receive() (Request, error) {
 	}
 	return q, nil
 }
-func (c *Channel) Send(out Reply) error { return sendJSON(c, out) }
+func (c *Channel) Send(out Reply) error { return sendJSON(c, out, false) }
 func (c *Channel) Call(q Request) (Reply, error) {
 	if !q.Valid() {
 		return Reply{}, ErrInvalid
@@ -139,12 +143,16 @@ func (c *Channel) Call(q Request) (Reply, error) {
 	if until.After(c.End) {
 		until = c.End
 	}
-	if c.SetDeadline(until) != nil || sendJSON(c, q) != nil {
-		return Reply{}, ErrUnavailable
+	phones := q.Action == "phones"
+	var b []byte
+	err := c.SetDeadline(until)
+	if err != nil {
+		err = transportFailure(err, phones)
+	} else if err = sendJSON(c, q, phones); err == nil {
+		b, err = readResponseFrame(c, maxFrame, q.Action)
 	}
-	b, err := readResponseFrame(c, maxFrame, q.Action == "confirm")
 	defer clear(b)
-	if err == ErrConfirmationReplyLost {
+	if err == ErrConfirmationReplyLost || err == ErrPhonesDisconnected && time.Now().Before(c.End) {
 		return Reply{}, err
 	}
 	var r Reply
@@ -169,45 +177,71 @@ func channel(c *tls.Conn, id [sha256.Size]byte) (*Channel, error) {
 	return &Channel{c, hex.EncodeToString(id[:]), end}, nil
 }
 
-func sendJSON(w io.Writer, x any) error {
+func sendJSON(w io.Writer, x any, phones bool) error {
 	b, e := json.Marshal(x)
 	defer clear(b)
 	if e != nil {
 		return ErrInvalid
 	}
-	return frame(w, b)
+	return writeFrame(w, b, phones)
 }
 
 func frame(w io.Writer, b []byte) error {
+	return writeFrame(w, b, false)
+}
+
+func transportFailure(err error, phones bool) error {
+	// A local cancellation or an expired handle is also checked by the
+	// bridge. Do not match protocol/TLS errors or rely on error strings.
+	var identity *tls.CertificateVerificationError
+	if !phones || errors.Is(err, ErrDenied) || errors.Is(err, ErrInvalid) || errors.As(err, &identity) {
+		return ErrUnavailable
+	}
+	if errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNABORTED) || errors.Is(err, syscall.ENOTCONN) ||
+		errors.Is(err, syscall.ETIMEDOUT) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return ErrPhonesDisconnected
+	}
+	return ErrUnavailable
+}
+
+func writeFrame(w io.Writer, b []byte, phones bool) error {
 	if len(b) == 0 || len(b) > maxFrame {
 		return ErrInvalid
 	}
 	var header [4]byte
 	binary.BigEndian.PutUint32(header[:], uint32(len(b)))
 	if n, e := w.Write(header[:]); e != nil || n != len(header) {
-		return ErrUnavailable
+		return transportFailure(e, phones)
 	}
 	if n, e := w.Write(b); e != nil || n != len(b) {
-		return ErrUnavailable
+		return transportFailure(e, phones)
 	}
 	return nil
 }
 func readFrame(r io.Reader, limit int) ([]byte, error) {
-	return readResponseFrame(r, limit, false)
+	return readResponseFrame(r, limit, "")
 }
 
-func readResponseFrame(r io.Reader, limit int, sentConfirm bool) ([]byte, error) {
+func readResponseFrame(r io.Reader, limit int, action string) ([]byte, error) {
 	// Never classify an invalid frame, authentication error or failed send
 	// as a lost confirmation. A read interrupted mid-frame has no reply.
 	readFailure := func(err error) error {
-		if sentConfirm && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		if action == "confirm" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 			errors.Is(err, syscall.ECONNRESET) || errors.Is(err, os.ErrDeadlineExceeded)) {
 			return ErrConfirmationReplyLost
 		}
 		return ErrUnavailable
 	}
 	var h [4]byte
-	if _, err := io.ReadFull(r, h[:]); err != nil {
+	if count, err := io.ReadFull(r, h[:]); err != nil {
+		// Once the peer supplied even part of the frame, a malformed or
+		// truncated reply must not look like a disconnected idle channel.
+		if count == 0 && action == "phones" {
+			return nil, transportFailure(err, true)
+		}
 		return nil, readFailure(err)
 	}
 	n := binary.BigEndian.Uint32(h[:])
