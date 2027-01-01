@@ -53,6 +53,7 @@ type Device struct {
 	Role         string             `json:"role"`
 	Scope        []string           `json:"scope"`
 	Maintenance  []MaintenanceScope `json:"maintenance,omitempty"`
+	Enrolled     bool               `json:"enrolled,omitzero"`
 	SelfReplace  bool               `json:"selfReplace,omitempty"`
 	Generation   uint64             `json:"generation"`
 	Revoked      bool               `json:"revoked"`
@@ -73,6 +74,7 @@ type stored struct {
 	Revision       uint64            `json:"revision"`
 	Epoch          uint64            `json:"epoch"`
 	Identity       string            `json:"identity"`
+	Resume         bool              `json:"resume,omitzero"`
 	AuthGeneration string            `json:"authGeneration,omitempty"`
 	Frozen         bool              `json:"frozen"`
 	Devices        map[string]Device `json:"devices"`
@@ -232,6 +234,9 @@ func (s *Store) commit(action, id, operation, result string, modify func(*stored
 			delete(next.Invites, ref)
 		}
 	}
+	if next.Frozen {
+		next.Resume = false
+	}
 	next.Revision++
 	cutoff := now.Add(-30 * 24 * time.Hour)
 	next.Audit = slices.DeleteFunc(next.Audit, func(e Event) bool { return e.At.Before(cutoff) })
@@ -356,6 +361,17 @@ func (a *Admin) Thaw(ctx context.Context) error {
 }
 
 func (a *Admin) Revoke(ctx context.Context, id string) error {
+	return a.revoke(ctx, id, "", 0)
+}
+
+func (a *Admin) RevokeFromPhone(ctx context.Context, id, actor string, epoch uint64) error {
+	if actor == id || !digestPattern.MatchString(actor) || epoch == 0 {
+		return ErrDenied
+	}
+	return a.revoke(ctx, id, actor, epoch)
+}
+
+func (a *Admin) revoke(ctx context.Context, id, actor string, epoch uint64) error {
 	if !a.confirmed(ctx, "revoke") || !digestPattern.MatchString(id) {
 		return ErrDenied
 	}
@@ -363,6 +379,9 @@ func (a *Admin) Revoke(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.change("revoke", id, func(n *stored, _ time.Time) error {
+		if actor != "" && (n.Devices[actor].Revoked || ctx.Err() != nil || n.Epoch != epoch) {
+			return ErrDenied
+		}
 		d, ok := n.Devices[id]
 		if !ok {
 			return ErrDenied
@@ -574,6 +593,7 @@ func scopeOK(x []string) bool {
 func validState(s stored) bool {
 	if s.Version != 1 || s.Revision == 0 || s.Epoch == 0 || !idPattern.MatchString(s.Identity) ||
 		(s.AuthGeneration != "" && !digestPattern.MatchString(s.AuthGeneration)) ||
+		(s.Resume && (s.Frozen || s.AuthGeneration == "" || len(s.Devices) == 0)) ||
 		(s.AuthGeneration == missingAuth && (!s.Frozen || s.Recovery != nil)) ||
 		s.Devices == nil || s.Invites == nil || len(s.Devices) > maxDevices || len(s.Invites) > maxInvites ||
 		len(s.Audit) > maxAudit || (s.Frozen && len(s.Invites) != 0) || !validRecovery(s.Recovery) {

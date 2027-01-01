@@ -35,8 +35,9 @@ type ProductOperationBackend interface {
 	AfterDurableCommit(context.Context, changeplan.Plan) error
 }
 type ProductOperations struct {
-	grants  []ProductOperationGrant
-	backend ProductOperationBackend
+	enrolled *trustprep.Store
+	grants   []ProductOperationGrant
+	backend  ProductOperationBackend
 }
 
 func (o *ProductOperations) permits(device string, kind changeplan.Kind, id string) bool {
@@ -44,8 +45,25 @@ func (o *ProductOperations) permits(device string, kind changeplan.Kind, id stri
 		return false
 	}
 	return slices.ContainsFunc(o.grants, func(g ProductOperationGrant) bool {
-		return g.DeviceID == device && g.Action == kind && slices.Contains(g.Targets, id)
+		if g.Action != kind || !slices.Contains(g.Targets, id) {
+			return false
+		}
+		if o.enrolled != nil {
+			return kind == changeplan.SelectMember && o.enrolled.EnrolledSelector(device, id)
+		}
+		return g.DeviceID == device
 	})
+}
+
+// OpenEnrolledSelectorJournal uses the installation's finite list of
+// approved selectors as an upper bound. Each phone's distinct, affirmative
+// local confirmation is persisted by ConfirmPhone. No other operation type
+// may opt in. Manual product journals retain their fixed device allowlist.
+func OpenEnrolledSelectorJournal(ctx context.Context, router string, local *trustprep.Store, backend ProductOperationBackend, grants []ProductOperationGrant, journal string) (*ProductOperationJournal, func() error, error) {
+	if len(grants) != 1 || grants[0].Action != changeplan.SelectMember {
+		return nil, nil, changeplan.ErrInvalid
+	}
+	return openProductOperationJournal(ctx, router, local, backend, grants, journal, true)
 }
 
 // ProductOperationJournal owns a recovered engine. It cannot serve a phone
@@ -64,11 +82,18 @@ func (j *ProductOperationJournal) ReadRejectionsLocally(ctx context.Context, fre
 }
 
 func OpenProductOperationJournal(ctx context.Context, router string, local *trustprep.Store, backend ProductOperationBackend, grants []ProductOperationGrant, journal string) (*ProductOperationJournal, func() error, error) {
+	return openProductOperationJournal(ctx, router, local, backend, grants, journal, false)
+}
+
+func openProductOperationJournal(ctx context.Context, router string, local *trustprep.Store, backend ProductOperationBackend, grants []ProductOperationGrant, journal string, enrolled bool) (*ProductOperationJournal, func() error, error) {
 	if !ident.MatchString(router) || local == nil ||
 		ctx == nil || ctx.Err() != nil || backend == nil || len(grants) == 0 || len(grants) > 128 {
 		return nil, nil, changeplan.ErrOff
 	}
 	o := &ProductOperations{backend: backend}
+	if enrolled {
+		o.enrolled = local
+	}
 	seen := make(map[struct {
 		device string
 		kind   changeplan.Kind
@@ -138,14 +163,14 @@ func (m *isolatedMaintenance) productActions(p trustprep.Permit, target string) 
 	}
 	var caps []string
 	for _, g := range m.product.grants {
-		if g.DeviceID != p.DeviceID() {
+		if m.product.enrolled == nil && g.DeviceID != p.DeviceID() {
 			continue
 		}
 		for _, id := range g.Targets {
 			if target != "" && id != target {
 				continue
 			}
-			if !m.product.permits(g.DeviceID, g.Action, id) || !m.local.AllowsLabMaintenance(p, string(g.Action), id) {
+			if !m.product.permits(p.DeviceID(), g.Action, id) || !m.local.AllowsLabMaintenance(p, string(g.Action), id) {
 				continue
 			}
 			label := string(g.Action)

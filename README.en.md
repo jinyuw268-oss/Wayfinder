@@ -32,7 +32,7 @@ Wayfinder is an open-source proxy management panel for **x86-64 OpenWrt**. See w
 | --- | --- |
 | Install a published build | Download a matching package, checksum and installer from [Releases](https://github.com/jinyuw268-oss/Wayfinder/releases). |
 | Try strict mode | Build `main`. The `v0.1.0` release predates strict mode. The default package name alone does not identify the feature set. |
-| Manage Wayfinder from Android | `main` contains the app and the optional management extension. The extension starts disabled. The APK build is unsigned. No official Android installer is available yet. See [compatibility notes (Chinese)](docs/remote-compatibility.md). |
+| Manage Wayfinder from Android | New router installations from `main` include local enrollment. Internet access requires the administrator’s approval. No official signed APK has been released. See [compatibility notes (Chinese)](docs/remote-compatibility.md). |
 
 **Back up before upgrading.** The current main branch uses settings schema version 3. Older versions cannot read it directly. Keep a backup compatible with your previous version and save the independent guard configuration separately. Check protection before downgrading or uninstalling.
 
@@ -46,11 +46,11 @@ Clone the repository or extract the source ZIP from GitHub. Run this command in 
 bash build.sh
 ```
 
-Run the script as a regular user. It checks dependencies and API definitions, builds the frontend, Go services and core, then verifies the package. The default `out/package/` directory contains the x86-64 main package, installer, corresponding core source, optional management extension and checksums. Set `WAYFINDER_VERSION` to override the default `0.1.0`. Check the source and digest as well as the filename.
+Run the script as a regular user. It checks dependencies and API definitions, builds the frontend, Go services and core, then verifies the package. The default `out/package/` directory contains the x86-64 main package, installer, corresponding core source, standalone maintenance archive for the included phone component and checksums. Set `WAYFINDER_VERSION` to override the default `0.1.0`. Check the source and digest as well as the filename.
 
 ### Optional Android client
 
-Install JDK 17, Gradle 8.13, Android SDK Platform 36.1 and Build-Tools 36.1.0. Set `ANDROID_HOME` to the local SDK directory. From the repository root, run the following commands.
+Use the complete repository. Install JDK 17, Gradle 8.13, Android SDK Platform 36.1, Build-Tools 36.1.0, NDK 23.1.7779620, Python 3.9 or later and Go 1.27.3. Set `ANDROID_HOME` to the SDK directory and `ANDROID_NDK_HOME` if the NDK is stored separately. From the repository root, run the following commands.
 
 ```sh
 cd android-remote
@@ -76,7 +76,7 @@ The following guides are in Chinese.
 
 - [Device setup and troubleshooting](docs/guide.md) covers DHCP, DNS and restoring a previous gateway. See the [installation guide](packaging/README.md) for upgrades and rollback.
 - [Strict proxy](docs/strict-proxy.md) covers device protection and the Windows checks. The [operations guide](docs/strict-live-observers.md) lists the requirements for monitoring and failover. Atomic leases require a module matching the target kernel.
-- [Install and initialize the optional extension](packaging/openwrt-remote-product/OWNER.md) from a trusted local network. Then follow the [phone management guide](docs/remote-management.md) to pair devices, grant access and plan recovery. Traffic processing stays on OpenWrt. Keep the management panel and local approval page off the public Internet.
+- For a new installation, open the panel on your home network and scan its administrator QR code with a signed app. Verify the router using the OpenWrt password inside the app. The first administrator authorizes Cloudflare and picks a free zone with an unused hostname. Confirm the phone and check access over cellular data. Proxy routing remains separate. See the [phone management guide](docs/remote-management.md) and [existing extension maintenance instructions](packaging/openwrt-remote-product/OWNER.md).
 
 ## Core and license
 

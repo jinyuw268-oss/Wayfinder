@@ -147,16 +147,26 @@ type snapshot struct {
 // 无可用密码、会话密钥或有效的磁盘快照时返回零摘要。磁盘暂时故障不会
 // 伪造密码变更通知，恢复后仍按实际载入的鉴权数据比较。
 func (s *fileStore) CurrentAuthGeneration() ([32]byte, uint64) {
+	mark, version, _ := s.CurrentSetupGeneration()
+	return mark, version
+}
+
+// CurrentSetupGeneration 允许全新安装在未设置面板密码时使用路由器身份。
+// 只接受确实为空的初始值。磁盘异常和不完整的认证信息均阻止接入。
+func (s *fileStore) CurrentSetupGeneration() ([32]byte, uint64, bool) {
 	cur := s.snap.Load()
+	if cur.diskErr == nil && cur.doc.Auth == (Auth{}) {
+		return [32]byte{}, cur.authVersion, true
+	}
 	if cur.diskErr != nil || cur.doc.Auth.PasswordHash == "" || len(cur.doc.Auth.SessionKey) != base64.StdEncoding.EncodedLen(32) {
-		return [32]byte{}, cur.authVersion
+		return [32]byte{}, cur.authVersion, false
 	}
 	key, err := base64.StdEncoding.Strict().DecodeString(cur.doc.Auth.SessionKey)
 	clear(key)
 	if err != nil || len(key) != 32 {
-		return [32]byte{}, cur.authVersion
+		return [32]byte{}, cur.authVersion, false
 	}
-	return cur.hashes[string(SectionAuth)], cur.authVersion
+	return cur.hashes[string(SectionAuth)], cur.authVersion, true
 }
 
 // publish 在同一快照中发布鉴权摘要和进程内版本。调用方持有 op。

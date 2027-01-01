@@ -447,7 +447,7 @@ internal class SnapshotClient(
 
     fun pair(
         binding: Binding, token: Token, keys: DeviceKeys, invitation: String, alias: String,
-        mayContinue: () -> Boolean,
+        mayContinue: () -> Boolean, expected: SetupPairIntent? = null,
     ): PairReceipt {
         if (!validInvitation(invitation) || !validDeviceAlias(alias)) {
             throw LoginFailure(FailureLabel.INVITE_INVALID)
@@ -455,16 +455,22 @@ internal class SnapshotClient(
         return channel(binding,token,mayContinue,P1_PAIR_SUBPROTOCOL) { wire ->
             val pub = keys.publicKey()
             val id = sha256(pub).hex()
+            if (expected != null) require(expected.deviceId == id)
             wire.send(JSONObject().put("protocolMajor",1).put("protocolMinor",1).put("invitation",invitation)
                 .put("publicKey",pub.url64()).put("alias",alias))
             val envelope = wire.receive()
             require(envelope.opt("routerId") == binding.routerId)
             val claim = P1Claim.parse(envelope.getJSONObject("claim"))
             claim.verify(invitation,id,alias,Instant.now())
+            if (expected != null) require(expected.accepts(claim.deviceId, claim.scope))
             if (!mayContinue()) throw LoginFailure(FailureLabel.PAIR_CANCELED)
             val signed = claim.signatureInput()
-            wire.send(JSONObject().put("signature",keys.sign(signed).url64()))
-            claim.waitingReceipt(wire.receive(), Instant.now())
+            val proof = try { keys.sign(signed) } finally { signed.fill(0) }
+            try {
+                if (!mayContinue()) throw LoginFailure(FailureLabel.PAIR_CANCELED)
+                wire.send(JSONObject().put("signature", proof.url64()))
+                claim.waitingReceipt(wire.receive(), Instant.now())
+            } finally { proof.fill(0) }
         }
     }
 

@@ -19,6 +19,8 @@ WF_BIN="$WF_HOME/bin"
 WF_PROG="$WF_BIN/wayfinder"
 WF_DATA="$WF_HOME/data"
 WF_RUN=/var/run/wayfinder
+WF_OWNER_INIT=/etc/init.d/wayfinder-remote-owner
+WF_OWNER_STATE=/etc/wayfinder-remote-product
 # 透明代理的 tun 网卡缺省名(与面板设置 tproxy.tun.interfaceName 的出厂值相同)
 WF_TUN_DEFAULT=wayfinder0
 
@@ -190,12 +192,168 @@ wf_owner_enabled() {
 	[ -z "$pending" ] || return 1
 	enabled="$(uci -q get wayfinder_remote_owner.main.owner_enabled)" || return 1
 	[ "$enabled" = 1 ] && wf_owner_delta_clean || return 1
+	# A missing pin must not fall through to the standalone owner path.
+	if wf_phone_present; then wf_phone_managed || return 1; fi
 	[ "$(wf_owner_metadata /etc/init.d/wayfinder-remote-owner file)" = 0:755 ] &&
 		/etc/init.d/wayfinder-remote-owner check_preview
 }
 
+# These hints require an ownership check. None of them alone authorizes
+# stopping a service or running a script.
+wf_phone_present() {
+	local path
+	for path in "$WF_OWNER_STATE/phone.uid" "$WF_OWNER_STATE/phone.key" "$WF_OWNER_STATE/phone.new" \
+		"$WF_OWNER_STATE/setup.pending" /usr/libexec/wayfinder-phone; do
+		if [ -e "$path" ] || [ -L "$path" ]; then return 0; fi
+	done
+	[ "$(uci -q get wayfinder_remote_owner.main.phone_setup)" = 1 ]
+}
+
+# Startup always needs the complete pins and original service image.
+wf_phone_managed() {
+	local digest
+	[ -f "$WF_OWNER_STATE/phone.uid" ] &&
+		[ "$(wf_owner_metadata "$WF_OWNER_STATE" directory)" = 0:700 ] &&
+		[ "$(wf_owner_metadata "$WF_OWNER_STATE/phone.uid" file)" = 0:600 ] &&
+		[ "$(wf_owner_metadata "$WF_OWNER_INIT" file)" = 0:755 ] &&
+		[ "$(wf_owner_metadata /usr/libexec/wayfinder-remote-owner directory)" = 0:755 ] &&
+		[ "$(wf_owner_metadata /usr/libexec/wayfinder-remote-owner/service file)" = 0:755 ] &&
+		cmp -s /usr/libexec/wayfinder-remote-owner/service "$WF_OWNER_INIT" &&
+		[ "$(wf_owner_metadata /usr/libexec/wayfinder-remote-owner/managed file)" = 0:600 ] &&
+		digest="$(sha256sum "$WF_OWNER_INIT")" &&
+		grep -Fqx "${digest%% *}  service" /usr/libexec/wayfinder-remote-owner/managed
+}
+
+# A lost owner configuration must not reopen first enrollment. Only the
+# installer creates this marker. Provisioning consumes it permanently.
+wf_phone_state_ready() {
+	local state="$WF_OWNER_STATE"
+	[ ! -e "$state/setup.pending" ] && [ ! -L "$state/setup.pending" ] &&
+		[ ! -L "$state/owner.json" ] && [ ! -L "$state/phone.new" ] || return 1
+	if [ -e "$state/owner.json" ]; then
+		[ ! -e "$state/phone.new" ] || return 1
+		case "$(wf_owner_metadata "$state/owner.json" file)" in
+			0:600|0:400) return 0 ;;
+			*) return 1 ;;
+		esac
+	fi
+	[ ! -e /etc/wayfinder-owner-tunnel ] && [ ! -L /etc/wayfinder-owner-tunnel ] &&
+		[ "$(wf_owner_metadata "$state/phone.new" file)" = 0:600 ] &&
+		printf 'unconfigured\n' | cmp -s - "$state/phone.new"
+}
+
+# Never fall back to the default route, a guessed bridge or all interfaces.
+wf_phone_lan() (
+	local lan other wan
+	[ -r /lib/functions/network.sh ] || return 1
+	. /lib/functions/network.sh
+	network_get_device lan lan || return 1
+	case "$lan" in ''|lo|.|..|*[!a-zA-Z0-9_.-]*) return 1 ;; esac
+	[ "${#lan}" -le 15 ] || return 1
+	for wan in wan wan6; do
+		if network_get_device other "$wan" && [ "$other" = "$lan" ]; then return 1; fi
+		if network_get_physdev other "$wan" && [ "$other" = "$lan" ]; then return 1; fi
+	done
+	printf '%s\n' "$lan"
+)
+
+# Shutdown still works after loss of phone.uid. Require the committed
+# installation mode and a separate private pin. Ambiguity is an error.
+wf_phone_owned() {
+	local changes
+	[ "$(wf_owner_metadata "$WF_OWNER_STATE" directory)" = 0:700 ] &&
+		[ "$(wf_owner_metadata /etc/config/wayfinder_remote_owner file)" = 0:600 ] &&
+		wf_owner_delta_clean &&
+		changes="$(uci -q changes wayfinder_remote_owner)" && [ -z "$changes" ] &&
+		[ "$(uci -q get wayfinder_remote_owner.main.phone_setup)" = 1 ] &&
+		wf_owner_delta_clean || return 1
+	[ "$(wf_owner_metadata "$WF_OWNER_STATE/phone.uid" file)" = 0:600 ] ||
+		{ [ "$(wf_owner_metadata "$WF_OWNER_STATE/phone.key" file)" = 0:600 ] &&
+		  [ "$(wc -c <"$WF_OWNER_STATE/phone.key")" -eq 32 ]; }
+}
+
+wf_phone_record() {
+	ubus -S call service list '{"name":"wayfinder-remote-owner","verbose":true}'
+}
+
+# Ask procd to retire only the expected instance set. In particular, do
+# not execute an unverified owner init merely to ask it to stop itself.
+wf_phone_stop() {
+	local services
+	wf_phone_present || return 0
+	wf_phone_owned || return 1
+	services="$(wf_phone_record)" || return 1
+	[ "$services" != '{}' ] || return 0
+	printf '%s' "$services" | /usr/bin/ucode -lfs -e '
+		let all = json(fs.stdin.read("all"));
+		let owner = all["wayfinder-remote-owner"];
+		if (type(owner) != "object" || length(keys(all)) != 1) exit(1);
+		let instances = index(keys(owner), "instances") >= 0 ? owner.instances : {};
+		if (type(instances) != "object") exit(1);
+		for (let name, inst in instances) {
+			let cmd = inst.command;
+			if (type(cmd) != "array" ||
+			    cmd[0] !== "/usr/libexec/wayfinder-remote-owner/wayfinder-remote") exit(1);
+			if (name == "ingress" && length(cmd) == 4 && cmd[1] === "product-ingress" &&
+			    cmd[2] === "--port" && cmd[3] === "24876") continue;
+			if (name == "tunnel" && length(cmd) == 3 && cmd[1] === "product-tunnel" &&
+			    cmd[2] === "24878") continue;
+			exit(1);
+		}
+	' 2>/dev/null || return 1
+	ubus -S call service delete '{"name":"wayfinder-remote-owner"}' >/dev/null
+}
+
+# procd can release the registration before a worker exits. Check the
+# dedicated executable paths, including deleted images, without signaling
+# any process by name or assuming that an old PID still belongs to us.
+wf_phone_idle() {
+	local services
+	services="$(wf_phone_record)" && [ "$services" = '{}' ] || return 1
+	/usr/bin/ucode -lfs -e '
+		let pids = fs.lsdir("/proc");
+		if (type(pids) != "array" || !fs.readlink("/proc/self/exe")) exit(1);
+		for (let pid in pids) {
+			if (!match(pid, /^[0-9]+$/)) continue;
+			let exe = fs.readlink("/proc/" + pid + "/exe");
+			if (!exe) continue;
+			for (let path in ["/usr/libexec/wayfinder-remote-owner/wayfinder-remote",
+			                  "/usr/libexec/wayfinder-phone/cloudflared"]) {
+				if (exe == path || exe == path + " (deleted)") exit(1);
+			}
+		}
+	' 2>/dev/null
+}
+
+wf_phone_drain() {
+	local wait="$1"
+	wf_phone_present || return 0
+	wf_phone_stop || return 1
+	while ! wf_phone_idle; do
+		[ "$wait" -gt 0 ] || return 1
+		sleep 1
+		wait=$((wait - 1))
+	done
+}
+
+stop_service() {
+	wf_phone_stop || wf_log "未能确认管理手机的远程接入服务已停止"
+}
+
+service_started() {
+	if [ "${WF_PHONE_ACTIVE:-0}" != 1 ]; then
+		wf_phone_stop || wf_log "请检查管理手机的远程接入服务状态"
+	elif [ -f "$WF_OWNER_STATE/owner.json" ] && "$WF_OWNER_INIT" enabled; then
+		# A panel restart also needs the supervised companion. Use the
+		# boot checks here; only an explicit provisioning start may probe.
+		"$WF_OWNER_INIT" boot || wf_log "管理手机的远程接入服务未能恢复"
+	fi
+	return 0
+}
+
 start_service() {
-	local enabled port data_mount mount_wait log_level data_real mp tz strict=0
+	local enabled port data_mount mount_wait log_level data_real mp tz strict=0 lan sessions=0
+	WF_PHONE_ACTIVE=0
 	config_load wayfinder
 	config_get enabled main enabled 1
 	config_get port main port 2026
@@ -251,8 +409,8 @@ start_service() {
 	# procd_set_param env 写两次时后一次覆盖前一次。
 	set -- WAYFINDER_LOG="$log_level" WAYFINDER_STRICT_GUARD="$strict"
 	if [ -n "$tz" ]; then set -- "$@" TZ="$tz"; fi
-	# The companion remains opt-in. The owner also recovers a pending
-	# transaction while the separately supervised ingress is stopped.
+	# Fresh installations start the LAN relay before owner.json exists.
+	# A manual owner still requires its existing explicit configuration.
 	if [ -x /etc/init.d/wayfinder-remote-owner ] &&
 	   [ ! -L /etc/init.d/wayfinder-remote-owner ] &&
 	   [ ! -e /etc/wayfinder-remote-product/upgrade.pending ] &&
@@ -260,9 +418,28 @@ start_service() {
 	   [ -f /usr/libexec/wayfinder-remote-owner/managed ] &&
 	   [ ! -L /usr/libexec/wayfinder-remote-owner/managed ] &&
 	   wf_owner_enabled &&
-	   [ -f /etc/wayfinder-remote-product/owner.json ] &&
 	   [ ! -L /etc/wayfinder-remote-product/owner.json ]; then
-		set -- "$@" WAYFINDER_PRODUCT_SESSIONS=1 WAYFINDER_PRODUCT_SESSION_CONFIG=/etc/wayfinder-remote-product/owner.json
+		if [ -e "$WF_OWNER_STATE/phone.uid" ] || [ -L "$WF_OWNER_STATE/phone.uid" ]; then
+			if wf_phone_managed &&
+			   "$WF_OWNER_INIT" enabled &&
+			   [ "$(wf_owner_metadata "$WF_OWNER_STATE/phone.key" file)" = 0:600 ] &&
+			   [ "$(uci -q get wayfinder_remote_owner.main.phone_setup)" = 1 ] &&
+			   [ "$(uci -q get wayfinder_remote_owner.main.enabled)" = 1 ] &&
+			   [ "$(uci -q get wayfinder_remote_owner.main.connector_enabled)" = 1 ] &&
+			   wf_phone_state_ready &&
+			   wf_owner_delta_clean && lan="$(wf_phone_lan)"; then
+				set -- "$@" WAYFINDER_PHONE_LAN="$lan"
+				sessions=1
+				WF_PHONE_ACTIVE=1
+			else
+				wf_log "管理手机接入未启用，请检查 LAN、管理配置及未完成的初始化"
+			fi
+		elif [ -f "$WF_OWNER_STATE/owner.json" ]; then
+			sessions=1
+		fi
+		if [ "$sessions" = 1 ]; then
+			set -- "$@" WAYFINDER_PRODUCT_SESSIONS=1 WAYFINDER_PRODUCT_SESSION_CONFIG=/etc/wayfinder-remote-product/owner.json
+		fi
 	fi
 	procd_set_param env "$@"
 	procd_set_param respawn 3600 5 5
@@ -279,7 +456,12 @@ service_stopped() {
 	local i=0 pids
 	while :; do
 		pids="$(wf_pids)"
-		[ -n "$pids" ] || return 0
+		if [ -z "$pids" ]; then
+			# Provisioning may have been completing while procd stopped
+			# the panel. Recheck the companion after its parent exits.
+			wf_phone_drain "$((14 - i))"
+			return $?
+		fi
 		# shellcheck disable=SC2086 # PID 列表只含数字,按空白拆开传给 kill
 		case "$i" in
 		8) kill -TERM $pids 2>/dev/null ;;
@@ -298,4 +480,10 @@ service_stopped() {
 # (端口、日志级别、时区)变了才换一个进程,没变时面板照常运行。
 service_triggers() {
 	procd_add_reload_trigger wayfinder system
+	if wf_phone_managed; then
+		procd_add_reload_trigger wayfinder_remote_owner
+		procd_add_reload_interface_trigger lan
+		procd_add_reload_interface_trigger wan
+		procd_add_reload_interface_trigger wan6
+	fi
 }

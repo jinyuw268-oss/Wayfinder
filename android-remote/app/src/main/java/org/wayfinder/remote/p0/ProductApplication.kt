@@ -35,6 +35,7 @@ internal class ProductScreen(
     val recoveryEvents: RecoveryEvents, val phones: Pair<PhoneDisplay, PhoneEvents>?,
     val invitation: InviteApproval?, val strict: Pair<StrictDisplay, StrictEvents>?,
     val maintenance: Pair<MaintenanceDisplay, MaintenanceEvents>?,
+    val setup: SetupDisplay? = null,
 )
 
 @Composable
@@ -56,12 +57,18 @@ internal fun WayfinderScreen(screen: ProductScreen) {
 
 @Composable
 private fun ProductScreen.Workspace() {
+    if (setup != null && !locked && !connection.rules.needsUnbind) {
+        TrustedSetupScreen(setup, appearance)
+        return
+    }
     val guide = state.surface == ProductBindingSurface.GUIDE
     if (state.surface == ProductBindingSurface.WELCOME || guide) {
         WfV1Welcome(scan = { dispatch(ProductWorkspaceIntent.Scan) },
+            photo = { dispatch(ProductWorkspaceIntent.Photo) },
             recovery = { dispatch(ProductWorkspaceIntent.Recover) },
             configure = { dispatch(ProductWorkspaceIntent.Configure) },
-            startWithHelp = guide, guideNotice = status.takeIf { guide }, appearance = appearance)
+            startWithHelp = guide, guideNotice = status.takeIf { guide }, appearance = appearance,
+            busy = connection.rules.busy, capture = { PairCapture(connection, controls) })
         return
     }
     val busy = connection.rules.busy
@@ -110,6 +117,7 @@ private fun ProductScreen.Workspace() {
             strict?.let { (view, events) -> view.WriteOverlay(events, armStrict) }
         },
         closeRecoveryNotice = { dispatch(ProductWorkspaceIntent.CloseRecoveryNotice) },
+        localPairing = if (locked || connection.rules.needsUnbind) null else ({ PairEntry(connection, controls) }),
         settings = { ConnectionSettings(arm) },
     )
 }

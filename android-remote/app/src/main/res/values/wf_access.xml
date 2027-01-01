@@ -1,21 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="wf_access_check">核对配对申请</string>
-    <string name="wf_access_scan">扫描可信配对二维码</string>
+    <string name="wf_access_scan">在家扫码管理手机</string>
     <string name="wf_access_capture_canceled">拍照未完成，未读取二维码。可以重新扫码。</string>
     <string name="wf_access_no_handler">没有可用的拍照应用。请启用相机应用，或使用其他接入方式。</string>
     <string name="wf_access_restricted">系统限制了拍照。请检查相机应用的权限和系统隐私设置。</string>
     <string name="wf_access_unavailable">暂时无法拍照。请稍后重试，或使用其他接入方式。</string>
     <string name="wf_access_photo_canceled">未选择图片。可以重新选择或扫码。</string>
     <string name="wf_access_photo_unavailable">无法打开图片。请当面扫码或手工接入。</string>
-    <string name="wf_access_invalid">无法核实配对二维码。请从可信管理员处获取新的邀请。</string>
+    <string name="wf_access_invalid">无法识别寻路二维码。请拍下完整的二维码，或选择清晰的二维码图片。</string>
     <string name="wf_access_expired">邀请已过期。请让管理员重新签发，再扫码。</string>
     <string name="wf_access_settings_unavailable">无法打开设置。请从系统设置检查相机权限，或使用其他接入方式。</string>
-    <string name="wf_access_privacy">寻路会打开系统相机，读完后删除本机的临时照片。如无法拍照，请检查相机应用的权限和系统隐私设置。</string>
+    <string name="wf_access_privacy">系统相机只用来拍码。寻路会删除临时照片，保留你从相册选择的原图。</string>
     <string name="wf_access_open_camera">打开系统相机</string>
     <string name="wf_access_open_settings">打开系统设置</string>
-    <string name="wf_access_alternatives">其他接入方式</string>
-    <string name="wf_access_photo_explain">只选可信管理员提供的临时图片。寻路不会删除原图，请在使用后自行清除。</string>
     <string name="wf_access_open_photo">选择一张二维码图片</string>
     <string name="wf_access_manual_out">先填写可信服务的接入信息，核对完整指纹并登录，再输入一次性邀请。</string>
     <string name="wf_access_manual_in">在接入页输入一次性邀请并核对本机别名，再申请批准。</string>

@@ -38,7 +38,14 @@ internal fun readFeedStageJson(frame: ByteArray): JSONObject =
 internal fun readInviteJson(frame: ByteArray): JSONObject =
     readDisplayReceipt(frame, FailureLabel.INVITE_REPLY)
 
-private fun readDisplayReceipt(frame: ByteArray, failure: FailureLabel): JSONObject = try {
+// Setup may return a list of authorized zones or registered phones. Existing
+// credential and maintenance replies keep their smaller array limit.
+internal fun readSetupJson(frame: ByteArray): JSONObject =
+    readDisplayReceipt(frame, FailureLabel.UNVERIFIED, arrayLimit = 256)
+
+private fun readDisplayReceipt(
+    frame: ByteArray, failure: FailureLabel, arrayLimit: Int = P4_JSON_ITEMS,
+): JSONObject = try {
     require(frame.size in 1..MAX_FRAME)
     val text = frame.decodeToString(throwOnInvalidSequence = true)
     var quoted = false
@@ -56,17 +63,17 @@ private fun readDisplayReceipt(frame: ByteArray, failure: FailureLabel): JSONObj
         }
     }
     require(!quoted && !escaped)
-    readBoundedReceipt(text)
+    readBoundedReceipt(text, arrayLimit)
 } catch (_: Exception) {
     throw LoginFailure(failure)
 } finally {
     frame.fill(0)
 }
 
-private fun readBoundedReceipt(text: String): JSONObject =
+private fun readBoundedReceipt(text: String, arrayLimit: Int = P4_JSON_ITEMS): JSONObject =
     JsonReader(StringReader(text)).use { reader ->
         reader.isLenient = false
-        val result = reader.p4Object(0)
+        val result = reader.p4Object(0, arrayLimit)
         require(reader.peek() == JsonToken.END_DOCUMENT)
         result
     }
@@ -87,7 +94,7 @@ private fun isCanonicalP4JsonText(frame: ByteArray): Boolean {
     return !quoted
 }
 
-private fun JsonReader.p4Object(depth: Int): JSONObject {
+private fun JsonReader.p4Object(depth: Int, arrayLimit: Int): JSONObject {
     require(depth <= P4_JSON_DEPTH)
     beginObject()
     val obj = JSONObject()
@@ -95,22 +102,22 @@ private fun JsonReader.p4Object(depth: Int): JSONObject {
         require(obj.length() < P4_JSON_ITEMS)
         val name = nextName()
         require(!obj.has(name))
-        obj.put(name,p4Value(depth+1))
+        obj.put(name,p4Value(depth+1, arrayLimit))
     }
     endObject()
     return obj
 }
 
-private fun JsonReader.p4Value(depth: Int): Any {
+private fun JsonReader.p4Value(depth: Int, arrayLimit: Int): Any {
     require(depth <= P4_JSON_DEPTH)
     return when (peek()) {
-        JsonToken.BEGIN_OBJECT -> p4Object(depth)
+        JsonToken.BEGIN_OBJECT -> p4Object(depth, arrayLimit)
         JsonToken.BEGIN_ARRAY -> {
             val arr = JSONArray()
             beginArray()
             while (hasNext()) {
-                require(arr.length() < P4_JSON_ITEMS)
-                arr.put(p4Value(depth+1))
+                require(arr.length() < arrayLimit)
+                arr.put(p4Value(depth+1, arrayLimit))
             }
             endArray()
             arr

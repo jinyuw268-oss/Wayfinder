@@ -39,6 +39,18 @@ func CreateLabJournal(dir string) error {
 	return err
 }
 
+// UnusedJournal only inspects an already provisioned journal. It never
+// opens a writer, creates a lock, or performs recovery on an old ledger.
+func UnusedJournal(dir string) bool {
+	st, err := safeDirectory(dir)
+	if err != nil {
+		return false
+	}
+	j := fileJournal{dir: dir, directory: st}
+	state, err := j.load()
+	return err == nil && len(state.Records) == 0
+}
+
 // OpenLab is not an installer. If a prior journal write was interrupted the
 // adapter must keep independent blocks in place and wait for local recovery.
 func OpenLab(dir string, enabled bool, backend LabBackend, auth Authz, proof CheckDeviceConfirmation) (*Engine, func() error, error) {

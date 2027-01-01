@@ -29,6 +29,32 @@ val prepareAppNotices = tasks.register<AppNoticesTask>("prepareAppNotices") {
                 coordinates.sorted().joinToString("\n"))
     }
 }
+
+// Shared production Go sources are compiled for every shipped Android ABI.
+// No generated library, local credential or prebuilt module is a source input.
+abstract class SetupLibraryTask : Exec() {
+    @get:OutputDirectory
+    abstract val libraries: DirectoryProperty
+    @get:OutputDirectory
+    abstract val notices: DirectoryProperty
+}
+val buildSetupLibrary = tasks.register<SetupLibraryTask>("buildSetupLibrary") {
+    if (gradle.startParameter.isOffline) {
+        environment("GOPROXY", "off")
+        environment("GOTOOLCHAIN", "local")
+    }
+    val script = rootProject.file("native/build.py")
+    val engine = rootProject.file("../internal/remote/localsetup")
+    inputs.files(script, rootProject.file("native/main.go"), rootProject.file("native/bridge.c"),
+        rootProject.file("../go.mod"), rootProject.file("../go.sum"),
+        fileTree(engine) { include("**/*.go"); exclude("**/*_test.go") })
+    inputs.property("ndkLocation", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
+    doFirst {
+        commandLine(if (System.getProperty("os.name").startsWith("Windows")) "python.exe" else "python3",
+            "-B", script.absolutePath, libraries.get().asFile.absolutePath, notices.get().asFile.absolutePath)
+    }
+}
+
 android {
     namespace = "org.wayfinder.remote.p0"
     compileSdk {
@@ -40,8 +66,8 @@ android {
         manifestPlaceholders["wayfinderLabel"] = "寻路"
         minSdk = 29
         targetSdk = 36
-        versionCode = 10000
-        versionName = "1.0.0-rc01"
+        versionCode = 10001
+        versionName = "1.0.0-rc02"
     }
     buildTypes.getByName("release") {
         isDebuggable = false
@@ -64,6 +90,12 @@ androidComponents {
     onVariants(selector().all()) { variant ->
         requireNotNull(variant.sources.assets).addGeneratedSourceDirectory(
             prepareAppNotices, AppNoticesTask::assetsDirectory,
+        )
+        requireNotNull(variant.sources.jniLibs).addGeneratedSourceDirectory(
+            buildSetupLibrary, SetupLibraryTask::libraries,
+        )
+        requireNotNull(variant.sources.assets).addGeneratedSourceDirectory(
+            buildSetupLibrary, SetupLibraryTask::notices,
         )
     }
 }

@@ -2,7 +2,7 @@
 # Wayfinder 打包:构建 OpenWrt 安装包。
 #
 # 步骤:来源核查门禁(不通过即停)→ 前端类型一致性 → 前端构建 → 面板二进制(linux/amd64,纯 Go 静态)
-#       → 内核(packaging/kernel/build.sh 调用 kernel/build.sh,或沿用 WAYFINDER_KERNEL_DIR)→ 许可文件 → 组装安装包
+#       → 手机管理组件 → 内核(packaging/kernel/build.sh 调用 kernel/build.sh,或沿用 WAYFINDER_KERNEL_DIR)→ 许可文件 → 组装安装包
 #       → 校验文件与自检 → 打印产物清单、大小与 SHA-256。
 #
 # 用法:packaging/build.sh [输出目录]   缺省 out/package;在 Linux(WSL)里以普通用户运行。
@@ -10,7 +10,7 @@
 #       输出目录须为空、不存在,或只有上次打包的产物;在仓库里时只能放在 out/ 或 .build-cache/ 下。
 # 产物:wayfinder-<version>-linux-amd64.tar.gz 与 .sha256、install.sh(与包内的逐字节相同)、
 #       wayfinder-kernel-src-<内核版本>.tar.gz 与 .sha256(内核对应源码,不进安装包);
-#       wayfinder-remote-owner-<version>-x86_64.tar.gz 与 .sha256(单独安装、默认关闭的管理扩展);
+#       wayfinder-remote-owner-<version>-x86_64.tar.gz 与 .sha256(内置管理组件的独立维护包);
 #       另有解开的包目录 wayfinder-<version>-linux-amd64/,便于冒烟与检查(不算交付物)。
 # 开始时先删掉输出目录里上次的这些产物;全部先在临时目录里做好并自检,成功后才换进输出目录,
 # 任何一步失败都以非零码退出,输出目录里不留安装包(也不留上次的)。内核构建的输出留在
@@ -21,7 +21,7 @@
 #   WAYFINDER_VERSION       覆盖 version
 #   WAYFINDER_BUILD_CODE    覆盖 buildCode（正整数）
 #   WAYFINDER_SKIP_WEB_BUILD  为 1 时沿用已构建的 web/dist/app(如前端已在 Windows 侧构建,
-#                             仍需备妥 web/node_modules/uqr 供独立管理扩展使用)
+#                             仍需备妥 web/node_modules/uqr 供手机管理组件使用)
 #   WAYFINDER_KERNEL_DIR    沿用上次内核构建的输出目录,跳过内核构建(核对它与当前的内核构建输入一致:kernel/versions.conf、
 #                           面板 go.sum 里上游主模块的校验值、kernel/patches/、kernel/overlay/、两个内核构建脚本与
 #                           许可登记表,不一致即失败)
@@ -215,7 +215,7 @@ env -u GOEXPERIMENT -u GOFIPS140 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v
   -o "$S/bin/wayfinder" ./cmd/wayfinder || die "面板构建失败"
 "$TOOL" elf -go "$want_go" "$S/bin/wayfinder" || die "面板不是按要求构建的 linux/amd64 静态可执行文件"
 
-step "独立管理扩展"
+step "手机管理组件"
 env -u GOEXPERIMENT -u GOFIPS140 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOAMD64=v1 "$GO" build -trimpath -buildvcs=false \
   -ldflags "-s -w -buildid= -X $pkg.Version=$version -X $pkg.Commit=$commit -X $pkg.BuildTime=$built_at" \
   -o "$W/wayfinder-remote" ./cmd/wayfinder-remote || die "管理入口构建失败"
@@ -224,6 +224,7 @@ python3 -B packaging/openwrt-remote-product/build-owner-extension.py --arch x86_
   --ingress "$W/wayfinder-remote" --ingress-sha256 "$(sha256 "$W/wayfinder-remote")" \
   --output "$W/out/$owner" || die "管理扩展打包失败，请检查 Python 3 和 web/node_modules/uqr"
 (cd "$W/out" && sha256sum "$owner" >"$owner.sha256")
+cp "$W/out/$owner" "$S/share/phone-owner.tar.gz"
 
 step "内核"
 if [[ -n $KDIR ]]; then
@@ -282,6 +283,7 @@ actual="$(cd "$D" && find . -type f ! -path ./SHA256SUMS | sed 's#^\./##' | sort
 (cd "$W/out" && sha256sum --check --strict --quiet "$top.tar.gz.sha256" "$ksrc.sha256" "$owner.sha256") || die "外层 .sha256 核对未通过"
 mkdir "$W/owner"
 tar -xzf "$W/out/$owner" -C "$W/owner"
+cmp -s "$W/out/$owner" "$D/share/phone-owner.tar.gz" || die "主包与独立管理组件不一致"
 (
   cd "$W/owner"
   sha256sum --check --strict --quiet SHA256SUMS || die "管理扩展内层摘要核对失败"

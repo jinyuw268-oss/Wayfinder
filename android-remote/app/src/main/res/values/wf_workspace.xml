@@ -14,6 +14,7 @@
     <string name="wf_workspace_check_home">同步首页后核对</string>
     <string name="wf_workspace_license">寻路采用 GPL-3.0-or-later。第三方组件保留各自许可。</string>
     <string name="wf_workspace_components">开源组件及版本</string>
+    <string name="wf_workspace_native">可信接入组件及开源许可</string>
     <string name="wf_workspace_gpl">GNU GPL 第三版</string>
     <string name="wf_workspace_apache">Apache License 2.0</string>
     <string name="wf_workspace_collapse">收起 %1$s</string>
@@ -48,7 +49,7 @@
     <string name="wf_workspace_cap_resume">恢复终端</string>
     <string name="wf_workspace_unbind_phone">解绑本机</string>
     <string name="wf_workspace_unbind_title">解绑本机？</string>
-    <string name="wf_workspace_unbind_detail">将删除本机保存的连接和这台手机的配对密钥。再次管理需重新配对，并在可信本地面板批准。路由器上的授权记录不会因此撤销，需要时请在本地面板撤销。</string>
+    <string name="wf_workspace_unbind_detail">将删除本机保存的连接和配对密钥。旁路由仍保留原授权记录。下次在家扫码验证旁路由后，可先撤销旧记录，再确认绑定。</string>
     <string name="wf_workspace_unbind">解绑</string>
     <string name="wf_workspace_cancel">取消</string>
     <string name="wf_workspace_review_original">查看原维护操作与回执</string>

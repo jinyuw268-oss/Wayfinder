@@ -1,4 +1,4 @@
-"""Assemble the optional, separately installed owner/ingress component."""
+"""Assemble the owner component used by both fresh installs and manual maintenance."""
 import argparse
 import gzip
 import hashlib
@@ -139,6 +139,7 @@ def main():
         ("service", HERE / "wayfinder-remote-owner.init", 0o755),
         ("defaults", HERE / "wayfinder_remote_owner.uci", 0o600),
         ("install.sh", HERE / "install-owner.sh", 0o755),
+        ("onboard.sh", HERE / "onboard.sh", 0o600),
         ("owner.html", ui / "owner.html", 0o644),
         ("owner.js", ui / "owner.js", 0o644),
         ("owner.css", ui / "owner.css", 0o644),

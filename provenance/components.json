@@ -287,6 +287,18 @@
       "category": "upstream",
       "use": "限速",
       "shipped": true
+    },
+    "github.com/bytemare/opaque": {
+      "license": "MIT",
+      "category": "upstream",
+      "use": "本地管理员的双向认证",
+      "shipped": true
+    },
+    "github.com/sergeymakinen/go-crypt": {
+      "license": "BSD-3-Clause",
+      "category": "upstream",
+      "use": "在手机本地兼容系统账号密码格式",
+      "shipped": true
     }
   },
   "npmPackages": {

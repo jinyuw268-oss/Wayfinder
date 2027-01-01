@@ -13,6 +13,7 @@ import org.wayfinder.remote.p0.allowsInvites
 
 internal enum class WfNoticeId(val asset: String, @get:StringRes val title: Int) {
     COMPONENTS("components", R.string.wf_workspace_components),
+    NATIVE("native", R.string.wf_workspace_native),
     GPL("gpl", R.string.wf_workspace_gpl),
     APACHE("apache", R.string.wf_workspace_apache),
 }

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Separately verified package only. No ordinary panel/guard, routing, DNS or
-# Tunnel configuration changes. Keep the state and both human recovery paths.
+# Also consumed by the primary installer's fresh-install transaction. The
+# standalone maintenance operations never turn on management automatically.
 set -eu
 umask 077
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -20,7 +20,12 @@ if [ "$#" = 4 ] && [ "$2" = --network-accounts ] && { [ "$1" = install ] || [ "$
 else
     [ "$#" = 1 ] || fail 'one management operation required'
 fi
-case "$1" in install|upgrade|rollback|uninstall|initialize) ;; *) fail 'use install, upgrade, rollback, uninstall or initialize';; esac
+onboard=0
+case "$1" in
+    install|upgrade|rollback|uninstall|initialize) ;;
+    onboard|verify-onboard|undo-onboard) onboard=1 ;;
+    *) fail 'use install, upgrade, rollback, uninstall or initialize';;
+esac
 # Stock OpenWrt provides ucode fs even when BusyBox has no stat applet.
 # Do not follow links, discard special bits or accept hard-linked files.
 owner_metadata() {
@@ -95,7 +100,7 @@ provision_account() (
     command -v lock >/dev/null && command -v group_add_next >/dev/null &&
         command -v user_add >/dev/null && [ -x /bin/false ] || exit 1
     account="$1"
-    case "$account" in wfremote|wfaccess|wfconnect) ;; *) exit 1;; esac
+    case "$account" in wfremote|wfaccess|wfconnect|wfsetup) ;; *) exit 1;; esac
     unused_account "$account" || exit 1
     gid="$(group_add_next "$account")" || exit 1
     case "$gid" in ''|0*|*[!0-9]*) exit 1;; esac
@@ -134,12 +139,21 @@ check_disabled() {
     owner_delta_clean || fail 'pending UCI configuration'
     [ ! -S "$state/state/control.sock" ] && [ ! -S /var/run/wayfinder-remote-product/session.sock ] || fail 'owner still active'
 }
-if [ "$1" = install ] || [ "$1" = upgrade ]; then
-    for file in SHA256SUMS wayfinder-remote owner.html owner.css owner.js defaults service install.sh arch; do
+if [ "$1" = install ] || [ "$1" = upgrade ] || [ "$onboard" = 1 ]; then
+    for file in SHA256SUMS wayfinder-remote owner.html owner.css owner.js defaults service install.sh onboard.sh arch; do
         [ -f "$file" ] && [ ! -L "$file" ] || fail 'invalid extension'
     done
     sha256sum -c SHA256SUMS >/dev/null || fail 'bundle mismatch'
     [ "$(cat arch)" = "$(uname -m)" ] || fail 'architecture mismatch'
+    if [ "$onboard" = 1 ]; then
+        # shellcheck source=packaging/openwrt-remote-product/onboard.sh
+        . ./onboard.sh
+        case "$1" in
+            verify-onboard) phone_verify; exit 0 ;;
+            undo-onboard) phone_undo; exit 0 ;;
+            onboard) phone_preflight; set -- install ;;
+        esac
+    fi
     ( . ./service; check_preview ) || fail 'owner installation conflicts with the separate preview service'
     [ ! -e "$dst.new" ] && [ ! -e "$svc.new" ] && [ ! -e "$svc.restore" ] || fail 'staging path busy'
     [ ! -e "$dst.old" ] || fail 'archive previous verified rollback slot first'
@@ -168,10 +182,16 @@ if [ "$1" = install ] || [ "$1" = upgrade ]; then
         0:7[15][15]) ;;
         *) fail 'root-owned executable directory with safe search permissions required' ;;
     esac
+    if [ "$onboard" = 1 ]; then phone_begin; fi
 fi
 if [ "$1" = install ]; then
     [ ! -e "$dst" ] && [ ! -e "$svc" ] || fail 'already installed'
-    if [ ! -e "$state" ]; then mkdir -m 0700 "$state"; fi
+    if [ "$onboard" = 1 ]; then
+        mkdir -m 0700 "$state"
+        phone_claim "$state"
+    elif [ ! -e "$state" ]; then
+        mkdir -m 0700 "$state"
+    fi
 fi
 [ "$(owner_metadata "$state" directory)" = 0:700 ] || fail 'private root state required'
 if [ -e "$state/upgrade.pending" ] && [ "$1" != rollback ]; then fail 'unfinished update requires local rollback'; fi
@@ -253,6 +273,7 @@ if [ "$1" = rollback ]; then
 fi
 network_accounts
 mkdir -m 0755 "$dst.new"
+if [ "$onboard" = 1 ]; then phone_claim "$dst.new"; fi
 for file in wayfinder-remote service owner.html owner.js owner.css; do
     cp "$file" "$dst.new/$file"
     cmp "$file" "$dst.new/$file"
@@ -261,17 +282,32 @@ chmod 0755 "$dst.new/wayfinder-remote" "$dst.new/service"
 chmod 0644 "$dst.new/owner.html" "$dst.new/owner.css" "$dst.new/owner.js"
 (cd "$dst.new" && sha256sum wayfinder-remote service owner.html owner.js owner.css >managed)
 verify_slot "$dst.new" || fail 'staged image failed verification'
-cp "$dst.new/service" "$svc.new"
+if [ "$onboard" = 1 ]; then
+    ( set -C; cat "$dst.new/service" >"$svc.new" )
+    phone_claim "$svc.new"
+else
+    cp "$dst.new/service" "$svc.new"
+fi
 chmod 0755 "$svc.new"
 cmp "$dst.new/service" "$svc.new"
-if [ ! -e "$uci_file" ]; then cp defaults "$uci_file"; chmod 0600 "$uci_file"; fi
-check_disabled
+if [ "$onboard" = 0 ]; then
+    if [ ! -e "$uci_file" ]; then cp defaults "$uci_file"; chmod 0600 "$uci_file"; fi
+    check_disabled
+fi
 : >"$state/upgrade.pending"
 sync
 if [ "$1" = upgrade ]; then mv "$dst" "$dst.old"; fi
+if [ "$onboard" = 1 ]; then
+    [ ! -e "$dst" ] && [ ! -L "$dst" ] && [ ! -e "$svc" ] && [ ! -L "$svc" ] ||
+        fail 'management paths changed during installation'
+fi
 mv "$dst.new" "$dst"
 mv "$svc.new" "$svc"
 verify_slot "$dst" && cmp "$dst/service" "$svc" || fail 'installed image failed verification'
 sync
 rm "$state/upgrade.pending"
+if [ "$onboard" = 1 ]; then
+    phone_publish
+    exit 0
+fi
 echo 'Installed disabled. Verify owner settings and the local identity before enabling.'

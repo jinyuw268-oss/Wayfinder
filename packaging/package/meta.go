@@ -127,11 +127,12 @@ func (m *manifest) validate() error {
 	return nil
 }
 
-// 包内布局:顶层只有这些项,bin/ 与 share/licenses/ 只有这些文件。
+// 包内布局:顶层只有这些项,bin/ 与 share/ 只有这些文件。
 var (
-	topLevel = map[string]bool{"bin": true, "files": true, "share": true, "install.sh": true, manifestName: true, sumsName: true}
-	binFiles = []string{"bin/kernel", "bin/wayfinder"}
-	licenses = []string{
+	topLevel   = map[string]bool{"bin": true, "files": true, "share": true, "install.sh": true, manifestName: true, sumsName: true}
+	binFiles   = []string{"bin/kernel", "bin/wayfinder"}
+	shareFiles = []string{
+		"share/phone-owner.tar.gz",
 		"share/licenses/KERNEL-SOURCE.md",
 		"share/licenses/LICENSE",
 		"share/licenses/THIRD_PARTY_GO.md",
@@ -152,13 +153,13 @@ func checkLayout(files []relFile, withMeta bool) error {
 			p = append(p, f.Path+"：不在包内布局里")
 		case top == "bin" && !contains(binFiles, f.Path):
 			p = append(p, f.Path+":bin/ 只放 wayfinder 与 kernel")
-		case top == "share" && !contains(licenses, f.Path):
-			p = append(p, f.Path+":share/ 只放 licenses/ 下的许可文件")
+		case top == "share" && !contains(shareFiles, f.Path):
+			p = append(p, f.Path+":share/ 只放管理组件与 licenses/ 下的许可文件")
 		case !withMeta && (f.Path == manifestName || f.Path == sumsName):
 			p = append(p, f.Path+"：已存在")
 		}
 	}
-	need := append(append([]string{"install.sh"}, binFiles...), licenses...)
+	need := append(append([]string{"install.sh"}, binFiles...), shareFiles...)
 	if withMeta {
 		need = append(need, manifestName, sumsName)
 	}

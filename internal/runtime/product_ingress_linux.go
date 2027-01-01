@@ -17,6 +17,10 @@ import (
 type ingressKey struct{}
 
 func productIngressListener(uid int) (*net.UnixListener, error) {
+	return productPrivateListener(productipc.Session, uid)
+}
+
+func productPrivateListener(socket string, uid int) (*net.UnixListener, error) {
 	if uid <= 0 || uid > 1<<30 {
 		return nil, changeplan.ErrInvalid
 	}
@@ -34,11 +38,11 @@ func productIngressListener(uid int) (*net.UnixListener, error) {
 	if unix.Lstat(productipc.Directory, &st) != nil || st.Uid != 0 || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Mode&0777 != 0711 {
 		return nil, changeplan.ErrStore
 	}
-	ln, err := listenProductSocket(productipc.Session, uid)
+	ln, err := listenProductSocket(socket, uid)
 	if err != nil {
 		return nil, err
 	}
-	if os.Chmod(productipc.Session, 0600) != nil || os.Chown(productipc.Session, uid, -1) != nil {
+	if os.Chmod(socket, 0600) != nil || os.Chown(socket, uid, -1) != nil {
 		_ = ln.Close()
 		return nil, changeplan.ErrStore
 	}

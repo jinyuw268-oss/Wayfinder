@@ -42,24 +42,27 @@ type ProductFixedOwner interface {
 	ProductFixedDiagnostic(context.Context, string, *trustprep.Store) (*remote.ProductFixedDiagnosticProfile, *remote.DiagnosticAttestationOwner, error)
 }
 
+type productReadConfig struct {
+	Action   readpreview.Action `json:"action"`
+	LocalID  string             `json:"localId"`
+	RemoteID string             `json:"remoteId"`
+	Label    string             `json:"label"`
+}
+
 type productSessionConfig struct {
-	HomeAlias          string `json:"homeAlias,omitempty"`
-	Origin             string `json:"origin,omitempty"`
-	ConnectorReadyPort int    `json:"connectorReadyPort,omitempty"`
-	Router             string `json:"router"`
-	Issuer             string `json:"issuer"`
-	Audience           string `json:"audience"`
-	DirectDNS          string `json:"directDNS,omitempty"`
-	Listen             string `json:"listen"`
-	State              string `json:"state"`
-	Pin                string `json:"pin"`
-	Reads              []struct {
-		Action   readpreview.Action `json:"action"`
-		LocalID  string             `json:"localId"`
-		RemoteID string             `json:"remoteId"`
-		Label    string             `json:"label"`
-	} `json:"reads"`
-	Strict *struct {
+	PhoneSetup         bool                `json:"phoneSetup,omitzero"`
+	HomeAlias          string              `json:"homeAlias,omitempty"`
+	Origin             string              `json:"origin,omitempty"`
+	ConnectorReadyPort int                 `json:"connectorReadyPort,omitempty"`
+	Router             string              `json:"router"`
+	Issuer             string              `json:"issuer"`
+	Audience           string              `json:"audience"`
+	DirectDNS          string              `json:"directDNS,omitempty"`
+	Listen             string              `json:"listen"`
+	State              string              `json:"state"`
+	Pin                string              `json:"pin"`
+	Reads              []productReadConfig `json:"reads"`
+	Strict             *struct {
 		ApprovalFile string                             `json:"approvalFile"`
 		Grants       []remote.ProductStrictPreviewGrant `json:"grants"`
 	} `json:"strictWrite"`
@@ -111,7 +114,10 @@ func parseProductSessionConfig(data []byte) (*productSessionConfig, error) {
 	if err != nil || host != "127.0.0.1" || parse != nil || n < 1024 || n > 65535 || strconv.Itoa(n) != port {
 		return nil, changeplan.ErrInvalid
 	}
-	if p := c.ConnectorReadyPort; p != 0 && (p < 1024 || p > 65535 || p == n || c.Console == nil || p == c.Console.Port) {
+	if p := c.ConnectorReadyPort; p != 0 && (p < 1024 || p > 65535 || p == n || c.Console == nil && !c.PhoneSetup || c.Console != nil && p == c.Console.Port) {
+		return nil, changeplan.ErrInvalid
+	}
+	if c.PhoneSetup && !c.validPhoneSetup() {
 		return nil, changeplan.ErrInvalid
 	}
 	if opt := c.Strict; opt != nil && (!filepath.IsAbs(opt.ApprovalFile) || filepath.Clean(opt.ApprovalFile) != opt.ApprovalFile || len(opt.Grants) == 0 || len(opt.Grants) > 64) {
@@ -171,9 +177,14 @@ func init() {
 
 func (m *productSessionModule) start(ctx context.Context, env *ports.Env) error {
 	if os.Getenv("WAYFINDER_PRODUCT_SESSIONS") != "1" {
+		cleanupDormantPhoneSetup()
 		return nil
 	}
-	close, err := startProductSession(ctx, env, os.Getenv("WAYFINDER_PRODUCT_SESSION_CONFIG"))
+	start := startProductSession
+	if os.Getenv("WAYFINDER_PHONE_LAN") != "" {
+		start = startPhoneOwner
+	}
+	close, err := start(ctx, env, os.Getenv("WAYFINDER_PRODUCT_SESSION_CONFIG"))
 	if err != nil {
 		logger := env.Logger
 		if logger == nil {
@@ -195,6 +206,10 @@ func (m *productSessionModule) stop(context.Context) error {
 }
 
 func startProductSession(ctx context.Context, env *ports.Env, path string) (func() error, error) {
+	return startSessionOwner(ctx, env, path, nil)
+}
+
+func startSessionOwner(ctx context.Context, env *ports.Env, path string, phone *phoneOwner) (func() error, error) {
 	if os.Geteuid() != 0 || env == nil || env.Hub == nil || ctx == nil || ctx.Err() != nil {
 		return nil, changeplan.ErrOff
 	}
@@ -206,8 +221,11 @@ func startProductSession(ctx context.Context, env *ports.Env, path string) (func
 	if err != nil {
 		return nil, err
 	}
-	if path == "/etc/wayfinder-remote-product/owner.json" {
-		if c.IngressUID == 0 || c.State != "/etc/wayfinder-remote-product/state" || c.Console == nil {
+	if c.PhoneSetup != (phone != nil) || phone != nil && (path != directnet.OwnerFile || c.Pin != phone.pin || c.IngressUID != int(phone.accounts.Ingress)) {
+		return nil, changeplan.ErrOff
+	}
+	if path == directnet.OwnerFile {
+		if c.IngressUID == 0 || c.State != "/etc/wayfinder-remote-product/state" || c.Console == nil && phone == nil {
 			return nil, changeplan.ErrOff
 		}
 		if c.Listen != "127.0.0.1:24876" {
@@ -257,7 +275,12 @@ func startProductSession(ctx context.Context, env *ports.Env, path string) (func
 	}()
 	// No network listener, identity check or optional source precedes rollback.
 	p.recoverJournals(life, env.Hub)
-	cancelAuth, err := remote.BindProductAuthentication(life, cancel, store, trust)
+	var cancelAuth func()
+	if phone != nil {
+		cancelAuth, err = remote.BindRouterAuthentication(life, cancel, store, trust, phone.monitor)
+	} else {
+		cancelAuth, err = remote.BindProductAuthentication(life, cancel, store, trust)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -327,6 +350,12 @@ func startProductSession(ctx context.Context, env *ports.Env, path string) (func
 	}
 	// Publish the completed snapshot once. Local requests during startup can
 	// inspect the authority or withdraw access, but cannot issue new grants.
+	if phone != nil {
+		if len(p.admin.unavailable) != 0 || trust.ResumeEnrolledService() != nil || !phone.owner.CompareAndSwap(nil, &p.admin) {
+			return nil, changeplan.ErrUnavailable
+		}
+		p.clean = append(p.clean, func() error { phone.owner.CompareAndSwap(&p.admin, nil); return nil })
+	}
 	ready.Store(&p.admin)
 	ok = true
 	go func() { <-life.Done(); _ = closeAll() }()
@@ -379,7 +408,11 @@ func (p *productSessionStart) recoverJournals(ctx context.Context, hub *ports.Hu
 	}
 	p.ops = ops
 	p.clean = append(p.clean, ops.Close)
-	journal, stop, err := remote.OpenProductOperationJournal(ctx, p.Router, p.opt.Trust, ops, p.Maintenance.Grants, filepath.Join(p.State, "operations"))
+	open := remote.OpenProductOperationJournal
+	if p.PhoneSetup {
+		open = remote.OpenEnrolledSelectorJournal
+	}
+	journal, stop, err := open(ctx, p.Router, p.opt.Trust, ops, p.Maintenance.Grants, filepath.Join(p.State, "operations"))
 	if err != nil {
 		p.fail("journal")
 		return
@@ -390,23 +423,27 @@ func (p *productSessionStart) recoverJournals(ctx context.Context, hub *ports.Hu
 }
 
 func productSessionIdentity(identity, expected string) (tls.Certificate, error) {
+	keys, pin, err := checkedProductIdentity(identity)
+	if err != nil || pin != expected {
+		return tls.Certificate{}, changeplan.ErrStore
+	}
+	return keys, nil
+}
+
+func checkedProductIdentity(identity string) (tls.Certificate, string, error) {
 	fd, err := openStrictWriteOwnerDirectory(identity, true)
 	if err != nil {
-		return tls.Certificate{}, err
+		return tls.Certificate{}, "", err
 	}
 	unix.Close(fd)
 	for _, name := range []string{"router-p0-cert.pem", "router-p0-key.pem"} {
 		data, err := readRemoteOwnerFile(filepath.Join(identity, name))
 		clear(data)
 		if err != nil {
-			return tls.Certificate{}, changeplan.ErrStore
+			return tls.Certificate{}, "", changeplan.ErrStore
 		}
 	}
-	keys, pin, err := remote.LoadIdentity(identity)
-	if err != nil || pin != expected {
-		return tls.Certificate{}, changeplan.ErrStore
-	}
-	return keys, nil
+	return remote.LoadIdentity(identity)
 }
 
 func (c *productSessionConfig) productAccess() (*remote.Access, error) {
@@ -455,6 +492,11 @@ func (p *productSessionStart) prepareReads(ctx context.Context, h *ports.Hub) er
 
 func (p *productSessionStart) prepareRemote(life context.Context, env *ports.Env) *remote.Server {
 	p.admin.preflight = &ownerPreflight{version: installedConnectorVersion}
+	if p.PhoneSetup {
+		p.admin.preflight.version = func(ctx context.Context) string {
+			return connectorVersionIn(ctx, filepath.Dir(directnet.ConnectorPath))
+		}
+	}
 	p.admin.panelPort = ownerPanelPort(os.Args[1:])
 	keys, err := productSessionIdentity(p.admin.identity, p.Pin)
 	if err != nil {

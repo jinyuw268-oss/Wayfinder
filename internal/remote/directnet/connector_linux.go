@@ -52,11 +52,18 @@ func StartConnector(readyPort string) error {
 	if err != nil {
 		return err
 	}
-	bin, err := secureFile("/usr/bin/cloudflared", 0755)
+	path := "/usr/bin/cloudflared"
+	if n.phone {
+		path = ConnectorPath
+	}
+	bin, err := secureFile(path, 0755)
 	if err != nil {
 		return unavailable
 	}
 	defer bin.Close()
+	if n.phone && !verifiedConnector(bin) {
+		return unavailable
+	}
 	var magic [4]byte
 	if _, err = bin.ReadAt(magic[:], 0); err != nil || string(magic[:]) != "\x7fELF" {
 		return unavailable

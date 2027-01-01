@@ -51,6 +51,7 @@ SRCDIR="" SRC="" TOP="" STAGE="" CREATED_PARENT="" LOCKED=0 TX=0 STATE="" HOME_R
 OLD="" SNAP="" SNAP_DIR="" DATA_BAD_DIR="" DATA_MOUNT="" DATA_IS_MP=0
 DATA_ORIGINAL=unknown DATA_BACKUP=none DATA_TOUCHED=0 DATA_CREATED=0
 UCI_ORIGINAL=unknown UCI_BACKUP=none UCI_TOUCHED=0 UCI_CREATED=0
+PHONE_INSTALL=0
 # 只在事务前确认一次，之后不随 UCI_FILE_EXPECTED 变化。
 UCI_INITIAL_STATE=unknown UCI_INITIAL_FINGERPRINT=""
 UCI_OWNER=none UCI_FILE_EXPECTED="" UCI_PENDING_EXPECTED="" UCI_PENDING_BYTES=""
@@ -512,14 +513,18 @@ tx_apply_autostart() {
 
 # 停服务并确认面板与内核进程都已退出:先交给 init(procd)停,剩下的先 TERM、后 KILL
 stop_all() {
-	local i=0 pids
-	[ ! -x "$WF_INIT" ] || "$WF_INIT" stop >/dev/null 2>&1
+	local i=0 pids stop_rc=0
+	phone_control guard || return 1
+	[ ! -x "$WF_INIT" ] || "$WF_INIT" stop >/dev/null 2>&1 || stop_rc=$?
 	if svc_registered; then
 		ubus call service delete '{"name":"wayfinder"}' >/dev/null 2>&1
 	fi
 	while :; do
 		pids="$(wf_pids)"
-		[ -n "$pids" ] || return 0
+		if [ -z "$pids" ]; then
+			phone_control stopped "$stop_rc"
+			return $?
+		fi
 		# shellcheck disable=SC2086 # PID 列表只含数字
 		if [ "$i" -eq 0 ]; then
 			kill -TERM $pids 2>/dev/null
@@ -2718,6 +2723,100 @@ manual_steps() {
 	say "停止、恢复或重新启动服务均由人工依据原状态及核准的恢复方案决定。"
 }
 
+# The outer SHA256SUMS protects the nested archive. Constrain the exact
+# ordered USTAR layout before extracting it, then recheck every inner byte
+# without interpreting any paths supplied by its manifest.
+phone_unpack() (
+	local archive="$1" dir="$2" list detail
+	set -- arch defaults install.sh onboard.sh owner.css owner.html owner.js service wayfinder-remote
+	[ -f "$archive" ] && [ ! -L "$archive" ] || return 1
+	list="$(tar -tzf "$archive")" && [ "$list" = "$(printf '%s\n' SHA256SUMS "$@")" ] || return 1
+	detail="$(tar -tvzf "$archive")" &&
+		printf '%s\n' "$detail" | awk 'substr($0, 1, 1) != "-" || index($0, " -> ") {bad=1} END {exit (bad || NR != 10)}' ||
+		return 1
+	mkdir -m 0700 "$dir" && tar -xzf "$archive" -C "$dir" && cd "$dir" || return 1
+	for file in SHA256SUMS "$@"; do [ -f "$file" ] && [ ! -L "$file" ] || return 1; done
+	sha256sum "$@" >.expected && cmp -s .expected SHA256SUMS && rm .expected
+)
+
+phone_install() {
+	local rc=0 dir="$OLD/phone"
+	[ "$PHONE_INSTALL" = 1 ] || return 0
+	phone_unpack "$HOME_REAL/share/phone-owner.tar.gz" "$dir" || return 1
+	/bin/sh "$dir/install.sh" onboard || rc=$?
+	case "$rc" in
+	0) return 0 ;;
+	11)
+		[ ! -e "$dir/transaction" ] && [ ! -L "$dir/transaction" ] || return 1
+		PHONE_INSTALL=0
+		warn "检测到已有管理配置、专用账号或未确认的服务状态，保持原状，跳过手机接入初始化"
+		;;
+	*) return 1 ;;
+	esac
+}
+
+phone_undo() {
+	[ "$PHONE_INSTALL" = 1 ] || return 0
+	[ -e "$OLD/phone/transaction" ] || [ -L "$OLD/phone/transaction" ] || return 0
+	/bin/sh "$OLD/phone/install.sh" undo-onboard
+}
+
+# A missing phone.uid is not proof of a standalone installation.
+phone_hints() {
+	local path
+	for path in /etc/wayfinder-remote-product/phone.uid /etc/wayfinder-remote-product/phone.key \
+		/etc/wayfinder-remote-product/phone.new /etc/wayfinder-remote-product/setup.pending \
+		/usr/libexec/wayfinder-phone; do
+		if [ -e "$path" ] || [ -L "$path" ]; then return 0; fi
+	done
+	[ "$(uci -q get wayfinder_remote_owner.main.phone_setup)" = 1 ]
+}
+
+# Never source an unknown script for shutdown. Only the primary init,
+# verified against its package manifest, provides the ownership checks.
+phone_checked_init() {
+	local script="$1" manifest="$2" digest
+	/usr/bin/ucode -lfs -e '
+		for (let path in ARGV) {
+			let s = fs.lstat(path);
+			if (!s || s.type != "file" || s.nlink != 1 || s.uid != 0 ||
+			    (path == ARGV[0] ? s.mode != 0755 : s.mode != 0644)) exit(1);
+		}
+	' "$script" "$manifest" || return 1
+	digest="$(sha256sum "$script")" || return 1
+	awk -v expected="${digest%% *}  files/etc/init.d/wayfinder" '
+		$2 == "files/etc/init.d/wayfinder" { seen++; if ($0 != expected) bad = 1 }
+		END { exit (seen != 1 || bad) }' "$manifest"
+}
+
+phone_control() (
+	local operation="$1" panel="$WF_INIT" manifest="$HOME_REAL/SHA256SUMS" link
+	phone_hints || return 0
+	phone_checked_init "$panel" "$manifest" || return 1
+	[ "$operation" != guard ] || return 0
+	# During upgrades the old main init may predate the drain check.
+	if [ -n "$SRC" ] && [ -f "$SRC/SHA256SUMS" ]; then
+		panel="$SRC/files/etc/init.d/wayfinder"
+		phone_checked_init "$panel" "$SRC/SHA256SUMS" || return 1
+	fi
+	. "$panel"
+	wf_phone_owned && wf_phone_drain 0 || return 1
+	if [ "$operation" = stopped ]; then [ "$2" = 0 ]; return $?; fi
+	[ "$operation" = retire ] || return 1
+	# Only the two specific boot links created by onboard may be removed.
+	# No owner script or unverified replacement is executed here.
+	for link in /etc/rc.d/[SK]??wayfinder-remote-owner; do
+		[ -e "$link" ] || [ -L "$link" ] || continue
+		case "$link" in
+		/etc/rc.d/S98wayfinder-remote-owner|/etc/rc.d/K09wayfinder-remote-owner) ;;
+		*) return 1 ;;
+		esac
+		[ -L "$link" ] && [ "$(readlink "$link")" = ../init.d/wayfinder-remote-owner ] || return 1
+	done
+	rm -f /etc/rc.d/S98wayfinder-remote-owner /etc/rc.d/K09wayfinder-remote-owner || return 1
+	wf_phone_idle
+)
+
 cleanup_backups() {
 	# 只清理本事务独占创建的目录，未完整确认时不调用。
 	[ -z "$OLD" ] || rm -rf "$OLD"
@@ -2747,6 +2846,13 @@ rollback_tx() {
 	fi
 	if ! journal_tables_ready; then
 		err "程序或系统记录、备份或当前对象未完整确认；不自动处置"
+		manual_steps
+		TX=0
+		ROLLBACK_RC=4
+		return
+	fi
+	if ! phone_undo; then
+		err "管理手机组件或专用账号的回退依据未完整确认，保留材料"
 		manual_steps
 		TX=0
 		ROLLBACK_RC=4
@@ -2927,6 +3033,9 @@ summary() {
 		say "升级完成：Wayfinder（寻路）${M_VERSION}（buildCode ${M_CODE}）"
 	fi
 	say "访问地址：http://${ip:-<路由器地址>}:${port:-2026}/"
+	if [ "$PHONE_INSTALL" = 1 ]; then
+		say "已安装管理手机组件。请在同一家庭网络打开寻路面板，选择「绑定管理手机」"
+	fi
 	say "查看状态：sh $WF_HOME/install.sh status"
 	say "升级：把新版的三个文件放到同一目录，运行 sh $WF_HOME/install.sh upgrade --package <安装包>"
 	say "卸载：sh $WF_HOME/install.sh uninstall（保留数据与设置；加 --purge 一并删除）"
@@ -2948,6 +3057,10 @@ transact() {
 	case "$WAS_ENABLED" in 0 | 1) ;; *) die 1 "原开机自启状态无法核实，未开始事务" ;; esac
 	u_preflight || die 1 "wayfinder 配置有待提交变更或查询未确认，请先在维护端处理后重试（不会自动清理）"
 	u_capture_initial || die 1 "原配置状态及内容摘要无法确认，未开始事务"
+	if [ "$STATE:$UCI_INITIAL_STATE:$WAS_RUNNING:$WAS_ENABLED" = absent:absent:0:0 ] &&
+		[ -z "$MIGRATE_FROM" ] && confirmed_absent "$WF_INIT" && confirmed_absent "$WF_LINK"; then
+		PHONE_INSTALL=1
+	fi
 	SAFE06_ROLLBACK_DATA_REMOVED=0
 	SAFE06_ROLLBACK_DATA_MOVED=0
 	safe06_capture_initial || die 1 "SAFE06: installed configuration and mount binding not verified before transaction"
@@ -2963,7 +3076,7 @@ transact() {
 		say "停止服务…"
 		safe06_recheck pre_transaction || tx_fail "SAFE06: installed data or mount ownership not verified (pre_transaction)"
 		SERVICE_TOUCHED=1
-		stop_all || tx_fail "面板或内核进程没有退出"
+		stop_all || tx_fail "面板、内核或托管的手机接入服务未确认停止"
 	fi
 	safe06_recheck post_stop || tx_fail "SAFE06: installed data or mount ownership not verified (post_stop)"
 	if [ "$STATE" != foreign ]; then
@@ -3045,6 +3158,7 @@ transact() {
 	auto_target="$(tx_autostart_target "$fresh" "$WAS_ENABLED")"
 	tx_apply_autostart forward 1 1 "$auto_target" ||
 		tx_fail "开机自启动作或目标状态未确认"
+	phone_install || tx_fail "管理手机组件安装或本地身份初始化失败"
 	refresh_luci "$ACL_CHANGED"
 	if [ -n "$MIGRATE_FROM" ]; then
 		begin_data_write || tx_fail "迁移前数据原状态或完整备份未确认"
@@ -3108,6 +3222,9 @@ transact() {
 		tx_fail "完成前开机自启或服务状态未确认"
 	fi
 	journal_forward_complete || tx_fail "程序或系统最终记录未完整确认"
+	if [ "$PHONE_INSTALL" = 1 ]; then
+		/bin/sh "$OLD/phone/install.sh" verify-onboard || tx_fail "管理手机组件或专用账号在安装期间发生变化"
+	fi
 	uci_backup_cleanup_ready || tx_fail "完成前原配置及依赖备份资格未完整确认"
 	safe06_recheck pre_cleanup || tx_fail "SAFE06: installed data or mount ownership not verified (pre_cleanup)"
 	TX=0
@@ -3139,6 +3256,7 @@ phase2() {
 	esac
 	check_state
 	verify_dir "$SRC" || exit 1
+	[ -f "$SRC/share/phone-owner.tar.gz" ] || die 1 "安装包里缺少管理手机组件"
 	read_installed
 	decide_version
 	check_release
@@ -3195,13 +3313,15 @@ do_uninstall() {
 	resolve_paths
 	[ "$STATE" != foreign ] || die 1 "$WF_HOME 不是 Wayfinder 的安装目录，不卸载"
 	if [ "$STATE" = absent ] && [ ! -e "$WF_INIT" ] && [ ! -f "$WF_UCI" ]; then
+		if phone_hints; then die 1 "主插件缺失，保留的手机接入组件状态无法核实"; fi
 		say "没有发现已安装的 Wayfinder"
 		exit 0
 	fi
 	strict_protected && die 1 "仍有严格代理设备；请先显式解除或替换防护，再卸载"
 	[ ! -x "$WF_STRICT_INIT" ] || "$WF_STRICT_INIT" disable >/dev/null 2>&1
 	say "停止服务并关闭开机自启…"
-	stop_all || die 1 "面板或内核进程没有退出，卸载中止（什么都没删）"
+	stop_all || die 1 "面板、内核或托管的手机接入服务未确认停止，卸载中止"
+	phone_control retire || die 1 "管理手机接入服务或开机状态未确认，卸载中止"
 	[ ! -x "$WF_INIT" ] || "$WF_INIT" disable >/dev/null 2>&1
 	rm -f /etc/rc.d/S??wayfinder /etc/rc.d/K??wayfinder
 	sys="$SYS_KNOWN"

@@ -2,7 +2,7 @@
 
 本文适用于 x86-64 OpenWrt 主插件。请先阅读[构建与版本说明](../README.md)。下载或自行构建后，使用同一次构建的主包、同名 `.sha256` 文件和 `install.sh`。校验失败请停止安装。
 
-需要在手机上操作时，先完成主插件安装，再单独[安装管理扩展](openwrt-remote-product/OWNER.md)。若已有管理扩展，升级、回退或卸载前先按扩展说明处理授权库和待确认操作。严格设备的独立保护设置请按[接入指南](../docs/strict-proxy.md)另行保存。
+全新安装的主插件已内置手机管理组件。升级、重装、迁移或已有独立管理配置时，安装器会保留原有接入方式。已有独立管理扩展的管理员请先按[管理组件说明](openwrt-remote-product/OWNER.md)处理授权库和待确认操作。严格设备的独立保护设置请按[接入指南](../docs/strict-proxy.md)另行保存。
 
 ## 安装后的布局
 
@@ -11,6 +11,7 @@
 /opt/wayfinder/bin/kernel          内核(由面板管理,init 不单独起它)
 /opt/wayfinder/data/               持久数据;升级不动,卸载默认保留(--purge 才删)
 /opt/wayfinder/share/licenses/     许可文件
+/opt/wayfinder/share/phone-owner.tar.gz  主包内校验过的手机管理组件
 /opt/wayfinder/install.sh          已装版本的安装器(升级、卸载、状态都用它)
 /opt/wayfinder/manifest.json       已装版本的包描述
 /opt/wayfinder/SHA256SUMS          已装版本的文件清单
@@ -37,6 +38,14 @@
    可选参数：`--port N`（面板端口，缺省 2026）、`--force`（把同名的外来 `/opt/wayfinder` 整体挪开再装）、
    `--install-deps`（允许联网装缺少的依赖）、`--migrate-from <旧数据目录>`（首次启动前从旧面板导入数据）。
    安装完成后会打印访问地址 `http://<LAN 地址>:<端口>/`、卸载与升级命令。
+
+### 绑定管理手机
+
+1. 让手机连上家庭 Wi-Fi。用浏览器通过旁路由的局域网 IPv4 地址打开寻路，在首次设置页、登录页或「设置 → 远程管理」选择 **绑定管理手机**。二维码只含定位信息，地址不变就可以一直保留。
+2. 在已签名的寻路 App 里点 **扫码绑定**，按提示验证 OpenWrt 管理员身份。只在 App 输入这次验证使用的管理密码。绑定不需要先设置网页面板密码。
+3. 首次开启外网管理时，在手机上授权 Cloudflare 并选择域名。确认账户和组织适用免费档，再确认启用和本机权限。完整步骤见[手机远程管理与恢复手册](../docs/remote-management.md)。
+
+管理手机与终端分流分别设置。同一部手机可以同时用于管理和代理上网。安装器只准备局域网验证，不登录 Cloudflare，也不修改域名或隧道。
 
 依赖：面板需要 TUN（`/dev/net/tun` 或 tun 模块）与 nftables（nftables-json）。缺少时安装器会列出 `opkg` / `apk`
 的安装命令；默认绝不联网，只有加 `--install-deps` 才自动安装。`ip-full`、`kmod-veth` 仅供诊断，可选。
@@ -69,6 +78,8 @@ sh /opt/wayfinder/install.sh uninstall --purge    # 连 data 与 uci 配置一�
 ```
 
 默认保留数据与配置，重新安装后数据还在。防火墙 `lan` 区域里本服务登记的 tun 网卡（见「防火墙」）两种卸载都会删掉。
+
+卸载同时停止主插件托管的手机接入服务并关闭其开机自启。`--purge` 的范围是主插件数据和主配置。两种卸载方式都会保留独立管理组件、路由器身份、专用账号及隧道凭据。卸载不会撤销云端资源。永久停用前请按[管理组件说明](openwrt-remote-product/OWNER.md)处理授权和凭据。
 
 ## 状态
 

@@ -73,7 +73,7 @@ const needsSetup = computed(() => gate.state.value && !gate.state.value.password
 </script>
 
 <template>
-  <AuthCard description="首次进入：设置访问密码，设好后自动登录。">
+  <AuthCard description="首次使用网页面板，请设置访问密码。若已绑定手机，设密后需重新验证。">
     <ErrorState
       v-if="gate.error.value && !gate.state.value"
       :error="gate.error.value"

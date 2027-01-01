@@ -1,9 +1,10 @@
 <!--
-  登录 / 设密页的居中卡片外壳:品牌标记 +「Wayfinder（寻路）」+ 一句说明 + 内容插槽(整页 bare 布局,无侧栏)。
+  登录 / 设密页的居中卡片外壳:品牌标记、管理手机入口和面板表单。两种入口相互独立。
   品牌标记与外壳侧栏用同一个组件(components/BrandMark.vue),颜色取自 tokens.css。
 -->
 <script setup lang="ts">
 import BrandMark from '@/components/BrandMark.vue'
+import { AdminPhoneBinding } from '@/views/shared'
 
 defineProps<{ description: string }>()
 </script>
@@ -14,9 +15,15 @@ defineProps<{ description: string }>()
       <header class="auth__head">
         <BrandMark :size="44" />
         <h1 class="auth__brand">Wayfinder<span class="auth__brand-sub">（寻路）</span></h1>
-        <p class="auth__desc wf-secondary">{{ description }}</p>
       </header>
-      <slot />
+      <div class="auth__phone">
+        <AdminPhoneBinding />
+        <p class="wf-secondary">绑定手机无需面板密码。</p>
+      </div>
+      <div class="auth__panel">
+        <p class="auth__desc wf-secondary">{{ description }}</p>
+        <slot />
+      </div>
     </main>
   </div>
 </template>
@@ -58,7 +65,25 @@ defineProps<{ description: string }>()
   color: var(--wf-text-3);
 }
 
+.auth__phone {
+  display: grid;
+  text-align: center;
+  gap: var(--wf-space-2);
+}
+
+.auth__panel {
+  border-top: var(--wf-border-width) solid var(--wf-border);
+  padding-top: var(--wf-space-4);
+  margin-top: var(--wf-space-4);
+}
+
+/* 在同一台手机上截取定位码时，不把已填的表单留在背景中。 */
+.auth__phone:has(dialog[open]) + .auth__panel {
+  visibility: hidden;
+}
+
 .auth__desc {
   font-size: var(--wf-text-sm);
+  margin-bottom: var(--wf-space-3);
 }
 </style>

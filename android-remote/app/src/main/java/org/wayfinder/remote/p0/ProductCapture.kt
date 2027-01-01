@@ -11,6 +11,7 @@ internal enum class ProductCaptureIssue(@get:StringRes val explanation: Int) {
     PHOTO_CANCELED(R.string.wf_access_photo_canceled),
     PHOTO_UNAVAILABLE(R.string.wf_access_photo_unavailable),
     INVALID(R.string.wf_access_invalid),
+    PENDING(R.string.wf_setup_in_progress),
     EXPIRED(R.string.wf_access_expired),
     SETTINGS_UNAVAILABLE(R.string.wf_access_settings_unavailable),
 }

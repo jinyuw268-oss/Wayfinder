@@ -42,6 +42,7 @@ type Network struct {
 	host   string
 	dns    netip.Addr
 	binary string
+	phone  bool
 }
 
 func numeric(s string) (uint32, bool) {
@@ -50,8 +51,15 @@ func numeric(s string) (uint32, bool) {
 }
 
 func serviceAccounts(passwd, group []byte) (accounts, error) {
+	return serviceUsers(passwd, group, nil)
+}
+
+func serviceUsers(passwd, group []byte, setup *account) (accounts, error) {
 	var out accounts
 	wanted := map[string]*account{"wfremote": &out.ingress, "wfconnect": &out.connector, "wfaccess": &out.access}
+	if setup != nil {
+		wanted["wfsetup"] = setup
+	}
 	uids, gids, groups := map[uint32]int{}, map[uint32]int{}, map[uint32]int{}
 	for _, line := range strings.Split(string(passwd), "\n") {
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -164,7 +172,11 @@ func read(path string, modes ...uint32) ([]byte, error) {
 }
 
 func accountsLocked(shadow []byte) bool {
-	for _, name := range []string{"wfremote:", "wfaccess:", "wfconnect:"} {
+	return lockedUsers(shadow, "wfremote:", "wfaccess:", "wfconnect:")
+}
+
+func lockedUsers(shadow []byte, names ...string) bool {
+	for _, name := range names {
 		found := false
 		for line := range bytes.SplitSeq(shadow, []byte{'\n'}) {
 			v, ok := bytes.CutPrefix(line, []byte(name))
@@ -293,20 +305,21 @@ func loadOwner(raw []byte, a accounts, hash string) (Network, error) {
 		} `json:"console"`
 		Issuer     string `json:"issuer"`
 		Audience   string `json:"audience"`
+		PhoneSetup bool   `json:"phoneSetup"`
 		DirectDNS  string `json:"directDNS"`
 		IngressUID uint32 `json:"ingressUid"`
 	}
 	if json.Unmarshal(raw, &c) != nil || !issuerPattern.MatchString(c.Issuer) || !digestPattern.MatchString(c.Audience) ||
 		c.IngressUID != a.ingress.uid || !routerPattern.MatchString(c.Router) || !digestPattern.MatchString(c.Pin) ||
-		c.State != home+"/state" || c.Listen != "127.0.0.1:24876" || c.Console.Port < 1024 || c.Console.Port > 65535 || c.Console.Port == 24876 ||
-		!filepath.IsAbs(c.Console.Cert) || !filepath.IsAbs(c.Console.Key) || c.Console.Cert == c.Console.Key {
+		c.State != home+"/state" || c.Listen != "127.0.0.1:24876" || (!c.PhoneSetup && (c.Console.Port < 1024 || c.Console.Port > 65535 || c.Console.Port == 24876 ||
+		!filepath.IsAbs(c.Console.Cert) || !filepath.IsAbs(c.Console.Key) || c.Console.Cert == c.Console.Key)) || c.PhoneSetup && (c.Console.Port != 0 || c.Console.Cert != "" || c.Console.Key != "") {
 		return Network{}, unavailable
 	}
 	ns, err := netip.ParseAddr(c.DirectDNS)
 	if err != nil || ns.String() != c.DirectDNS || !publicAddress(ns) {
 		return Network{}, unavailable
 	}
-	return Network{users: a, host: strings.TrimPrefix(c.Issuer, "https://"), dns: ns, binary: hash}, nil
+	return Network{users: a, host: strings.TrimPrefix(c.Issuer, "https://"), dns: ns, binary: hash, phone: c.PhoneSetup}, nil
 }
 
 // Only the opted-in packaged service receives these variables from procd.
@@ -317,7 +330,16 @@ func ActiveUIDs() []uint32 {
 	}
 	n, err := load()
 	if err != nil {
-		return nil
+		// Reserve only the same two locked service identities on a fresh
+		// installation. No exemption for the panel, CLI, relay, or LAN.
+		if _, e := os.Lstat(OwnerFile); !os.IsNotExist(e) || os.Getenv("WAYFINDER_PHONE_LAN") == "" {
+			return nil
+		}
+		setup, e := SetupAccounts()
+		if e != nil {
+			return nil
+		}
+		n = setup.net
 	}
 	bin, err := n.executable()
 	if err != nil {

@@ -43,13 +43,24 @@ owner_delta_clean() {
 # the private owner configuration. Without one, cloudflared picks its own.
 owner_ready_port() {
     /usr/bin/ucode -lfs -e '
-        let p = json(fs.readfile(ARGV[0])).connectorReadyPort;
+        let c = json(fs.readfile(ARGV[0]));
+        let p = c.connectorReadyPort;
         if (type(p) != "int" || p < 1024 || p > 65535 || p == 24876) exit(1);
+        if (ARGV[1] == "1" && (c.phoneSetup !== true || p != 24878 ||
+            c.listen != "127.0.0.1:24876" || c.ingressUid !== int(ARGV[2]))) exit(1);
+        if (ARGV[1] != "1" && c.phoneSetup) exit(1);
         print(p);
-    ' "$1" 2>/dev/null
+    ' "$1" "$2" "$3" 2>/dev/null
+}
+# Only an explicit start by the provisioning transaction may check the
+# connector while its local rollback marker still exists.
+boot() {
+    WF_OWNER_BOOT=1
+    start "$@"
 }
 start_service() {
     local enabled owner port uid gid binary connector tid token changes owner_json metrics=''
+    local phone state=/etc/wayfinder-remote-product client=/usr/bin/cloudflared
     owner_delta_clean || return 1
     [ "$(owner_metadata /etc/config/wayfinder_remote_owner file)" = 0:600 ] || return 1
     changes="$(uci -q changes wayfinder_remote_owner)" || return 1
@@ -59,8 +70,41 @@ start_service() {
     config_get owner main owner_enabled 0
     config_get port main port 24876
     config_get connector main connector_enabled 0
+    config_get phone main phone_setup 0
     owner_delta_clean || return 1
     [ "$enabled" = 1 ] && [ "$owner" = 1 ] || return 0
+    owner_json="$state/owner.json"
+    case "$phone" in
+        0)
+            [ ! -e "$state/phone.uid" ] && [ ! -L "$state/phone.uid" ] || return 1
+            ;;
+        1)
+            [ "$(owner_metadata "$state" directory)" = 0:700 ] &&
+            [ "$(owner_metadata "$state/phone.uid" file)" = 0:600 ] &&
+            [ "$(owner_metadata "$state/phone.key" file)" = 0:600 ] &&
+            [ ! -L "$owner_json" ] || return 1
+            [ ! -L "$state/setup.pending" ] && [ ! -L "$state/phone.new" ] || return 1
+            if [ -e "$state/setup.pending" ]; then
+                [ "${WF_OWNER_BOOT:-0}" = 0 ] && [ "${action:-start}" = start ] &&
+                [ "$(owner_metadata "$state/phone.new" file)" = 0:600 ] &&
+                printf 'unconfigured\n' | cmp -s - "$state/phone.new" &&
+                [ "$(owner_metadata "$state/setup.pending" file)" = 0:600 ] &&
+                printf 'pending\n' | cmp -s - "$state/setup.pending" || return 1
+            elif [ -e "$state/phone.new" ] && [ -e "$owner_json" ]; then
+                return 1
+            fi
+            # Local enrollment needs no ingress, connector or DNS lookup.
+            [ -e "$owner_json" ] || return 0
+            [ "$connector" = 1 ] && [ "$(uci -q get wayfinder.main.enabled)" = 1 ] || return 1
+            if [ "${WF_OWNER_BOOT:-0}" = 1 ]; then
+                [ "$(ubus -S call service list '{"name":"wayfinder"}' |
+                     jsonfilter -e '@.wayfinder.instances.*.running')" = true ] || return 0
+            fi
+            [ "$(owner_metadata /usr/libexec/wayfinder-phone directory)" = 0:755 ] || return 1
+            client=/usr/libexec/wayfinder-phone/cloudflared
+            ;;
+        *) return 1 ;;
+    esac
     check_preview || return 1
     [ ! -e /etc/wayfinder-remote-product/upgrade.pending ] || return 1
     [ ! -L /etc/wayfinder-remote-product/upgrade.pending ] || return 1
@@ -68,6 +112,11 @@ start_service() {
     [ "$(owner_metadata /etc/wayfinder-remote-product directory)" = 0:700 ] || return 1
     [ "$(owner_metadata /usr/libexec/wayfinder-remote-owner directory)" = 0:755 ] || return 1
     [ -x "$binary" ] && [ "$(owner_metadata "$binary" file)" = 0:755 ] || return 1
+    if [ "$phone" = 1 ]; then
+        (cd /usr/libexec/wayfinder-remote-owner &&
+            [ "$(owner_metadata managed file)" = 0:600 ] &&
+            sha256sum wayfinder-remote service owner.html owner.js owner.css | cmp -s - managed) || return 1
+    fi
     [ "$(owner_metadata /etc/wayfinder-remote-product/account.uid file)" = 0:600 ] || return 1
     uid="$(id -u wfremote)" || return 1
     gid="$(id -g wfremote)" || return 1
@@ -86,16 +135,16 @@ start_service() {
             [ "$tid" -gt 0 ] && [ "$tid" != "$uid" ] && [ "$(id -g wfconnect)" -gt 0 ] || return 1
             [ "$(id -gn wfconnect)" = wfconnect ] || return 1
             token=/etc/wayfinder-owner-tunnel/token
-            [ -x /usr/bin/cloudflared ] && [ ! -L /usr/bin/cloudflared ] &&
-            [ "$(owner_metadata /usr/bin/cloudflared file)" = 0:755 ] &&
+            [ -x "$client" ] && [ ! -L "$client" ] &&
+            [ "$(owner_metadata "$client" file)" = 0:755 ] &&
             [ ! -L /etc/wayfinder-owner-tunnel ] &&
             [ "$(owner_metadata /etc/wayfinder-owner-tunnel directory)" = 0:711 ] &&
             [ -s "$token" ] && [ -f "$token" ] && [ ! -L "$token" ] &&
             [ "$(owner_metadata "$token" file)" = "$tid:400" ] || return 1
-            owner_json=/etc/wayfinder-remote-product/owner.json
             case "$(owner_metadata "$owner_json" file)" in
-                0:600|0:400) metrics="$(owner_ready_port "$owner_json")" ;;
+                0:600|0:400) metrics="$(owner_ready_port "$owner_json" "$phone" "$uid")" ;;
             esac
+            [ "$phone" = 0 ] || [ "$metrics" = 24878 ] || return 1
             ;;
         *) return 1 ;;
     esac

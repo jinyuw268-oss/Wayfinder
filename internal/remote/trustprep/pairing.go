@@ -24,13 +24,14 @@ func earlier(a, b time.Time) time.Time {
 }
 
 type invite struct {
-	Sponsor *productSponsor `json:"sponsor,omitempty"`
-	Epoch   uint64          `json:"epoch"`
-	Until   time.Time       `json:"until"`
-	Scope   []string        `json:"scope"`
-	Device  Device          `json:"device"`
-	Claim   Claim           `json:"claim"`
-	Proved  bool            `json:"proved"`
+	Expected string          `json:"expected,omitempty"`
+	Sponsor  *productSponsor `json:"sponsor,omitempty"`
+	Epoch    uint64          `json:"epoch"`
+	Until    time.Time       `json:"until"`
+	Scope    []string        `json:"scope"`
+	Device   Device          `json:"device"`
+	Claim    Claim           `json:"claim"`
+	Proved   bool            `json:"proved"`
 }
 
 type Invitation struct {
@@ -69,6 +70,17 @@ func (c Claim) SigningBytes() []byte {
 func (c Claim) ConfirmationCode() string { return hash(string(c.SigningBytes()))[:8] }
 
 func (a *Admin) Invite(ctx context.Context, requested []string) (Invitation, error) {
+	return a.issue(ctx, requested, "", 0)
+}
+
+func (a *Admin) InvitePhone(ctx context.Context, requested []string, expected string, epoch uint64) (Invitation, error) {
+	if epoch == 0 || !digestPattern.MatchString(expected) {
+		return Invitation{}, ErrDenied
+	}
+	return a.issue(ctx, requested, expected, epoch)
+}
+
+func (a *Admin) issue(ctx context.Context, requested []string, expected string, epoch uint64) (Invitation, error) {
 	s := a.lockConfirmed(ctx, "invite", true)
 	if s == nil {
 		return Invitation{}, ErrDenied
@@ -86,11 +98,11 @@ func (a *Admin) Invite(ctx context.Context, requested []string) (Invitation, err
 	ref := hash(raw)
 	var out Invitation
 	err = s.change("invite", "", func(n *stored, now time.Time) error {
-		if !s.armed || n.Frozen {
+		if !s.armed || n.Frozen || expected != "" && (n.Epoch != epoch || n.AuthGeneration == "" || n.Devices[expected].Revoked) {
 			return ErrDenied
 		}
 		for k, v := range n.Invites {
-			if !now.Before(v.Until) {
+			if !now.Before(v.Until) || expected != "" && v.Expected == expected {
 				delete(n.Invites, k)
 			}
 		}
@@ -98,7 +110,7 @@ func (a *Admin) Invite(ctx context.Context, requested []string) (Invitation, err
 			return ErrDenied
 		}
 		until := now.Add(inviteTTL)
-		n.Invites[ref] = invite{Epoch: n.Epoch, Until: until, Scope: scope}
+		n.Invites[ref] = invite{Expected: expected, Epoch: n.Epoch, Until: until, Scope: scope}
 		out = Invitation{raw, ref, until}
 		return nil
 	})
@@ -149,7 +161,7 @@ func (s *Store) BeginPair(secret string, p Principal, public, alias string) (Cla
 			return ErrDenied
 		}
 		i, ok := n.Invites[ref]
-		if !ok || i.Epoch != n.Epoch || i.Device.ID != "" || !now.Before(i.Until) || !i.acceptsSponsor(n, p, now) || i.Sponsor != nil && len(alias) > 80 {
+		if !ok || i.Epoch != n.Epoch || i.Expected != "" && i.Expected != id || i.Device.ID != "" || !now.Before(i.Until) || !i.acceptsSponsor(n, p, now) || i.Sponsor != nil && len(alias) > 80 {
 			return ErrDenied
 		}
 		if _, exists := n.Devices[id]; exists || len(n.Devices) >= maxDevices {
@@ -218,6 +230,16 @@ func (s *Store) ProvePair(ref string, p Principal, signature []byte) (string, er
 }
 
 func (a *Admin) Confirm(ctx context.Context, ref, expectedID, matchingCode string) error {
+	return a.approvePhone(ctx, ref, expectedID, matchingCode, "", nil)
+}
+
+// ConfirmPhone consumes only an invitation dedicated to this authenticated
+// setup channel. Approved operations and the key are committed together.
+func (a *Admin) ConfirmPhone(ctx context.Context, ref, expectedID, code string, scope []MaintenanceScope) error {
+	return a.approvePhone(ctx, ref, expectedID, code, expectedID, cloneMaintenance(scope))
+}
+
+func (a *Admin) approvePhone(ctx context.Context, ref, expectedID, matchingCode, bound string, operations []MaintenanceScope) error {
 	if !digestPattern.MatchString(ref) ||
 		!digestPattern.MatchString(expectedID) || len(matchingCode) != 8 {
 		return ErrDenied
@@ -232,7 +254,7 @@ func (a *Admin) Confirm(ctx context.Context, ref, expectedID, matchingCode strin
 			return ErrDenied
 		}
 		i, ok := n.Invites[ref]
-		if !ok || i.Sponsor != nil || !i.Proved || i.Device.ID != expectedID || !now.Before(i.Claim.Until) ||
+		if !ok || i.Expected != bound || i.Sponsor != nil || !i.Proved || i.Device.ID != expectedID || !now.Before(i.Claim.Until) ||
 			!exact(i.Claim.ConfirmationCode(), matchingCode) {
 			return ErrDenied
 		}
@@ -240,6 +262,25 @@ func (a *Admin) Confirm(ctx context.Context, ref, expectedID, matchingCode strin
 			return ErrDenied
 		}
 		d := i.Device
+		if bound != "" {
+			if n.AuthGeneration == "" || n.AuthGeneration == missingAuth || ctx.Err() != nil {
+				return ErrDenied
+			}
+			if len(operations) > 0 {
+				d.Role = LabMaintainer
+				for _, op := range operations {
+					if elevatedLabAction(op.Action) {
+						d.Role = LabAuthorizationAdmin
+					}
+				}
+				d.Maintenance = operations
+				if !validDeviceRole(d.Role, d.Scope, operations) {
+					return ErrDenied
+				}
+			}
+			d.Enrolled = true
+			n.Resume = true
+		}
 		d.Generation = 1
 		d.RegisteredAt = now
 		n.Devices[expectedID] = d
@@ -249,6 +290,9 @@ func (a *Admin) Confirm(ctx context.Context, ref, expectedID, matchingCode strin
 }
 
 func validInvite(i invite, epoch uint64) bool {
+	if i.Expected != "" && (!digestPattern.MatchString(i.Expected) || i.Sponsor != nil || i.Device.ID != "" && i.Device.ID != i.Expected) {
+		return false
+	}
 	if p := i.Sponsor; p != nil && (!digestPattern.MatchString(p.Admin) || !digestPattern.MatchString(p.Lost) || p.Admin == p.Lost ||
 		p.Generation == 0 || len(i.Device.Alias) > 80) {
 		return false
@@ -266,7 +310,7 @@ func validInvite(i invite, epoch uint64) bool {
 	}
 	d, c := i.Device, i.Claim
 	_, id, e := parseKey(d.PublicKey)
-	return e == nil && d.ID == id && id == c.DeviceID && d.Role == Viewer && !d.Revoked && !d.SelfReplace && len(d.Maintenance) == 0 && d.Generation == 0 &&
+	return e == nil && d.ID == id && id == c.DeviceID && d.Role == Viewer && !d.Revoked && !d.SelfReplace && !d.Enrolled && len(d.Maintenance) == 0 && d.Generation == 0 &&
 		d.RegisteredAt.IsZero() && validLabel(d.Alias) && d.Alias == c.Alias &&
 		issuerPattern.MatchString(d.Issuer) && validSubject(d.Subject) && c.PrincipalDigest == hash(d.Issuer+"\x00"+d.Subject) &&
 		c.Epoch == epoch && digestPattern.MatchString(c.Ref) && idPattern.MatchString(c.Nonce) && idPattern.MatchString(c.TrustIdentity) &&

@@ -40,6 +40,14 @@ internal fun ProductConnectionScreen(view: ConnectionDisplay, events: Connection
     if (rules.authorized) {
         if (rules.canLock) ConnectionButton(R.string.wf_host_lock, view, events, ConnectionIntent.LOCK)
         else Text(stringResource(R.string.wf_host_lock_unavailable))
+        PairEntry(view, events)
+        ConnectionButton(R.string.wf_host_sign_out, view, events, ConnectionIntent.SIGN_OUT)
+        UnbindPhone(view, events)
+        tools()
+        var details by remember { mutableStateOf(false) }
+        WfAction(if (details) R.string.wf_setup_collapse else R.string.wf_setup_advanced,
+            primary = false) { details = !details }
+        if (!details) return
     }
     if (!rules.signedIn && !rules.busy)
         ConnectionButton(R.string.wf_host_guide, view, events, ConnectionIntent.GUIDE)
@@ -66,12 +74,16 @@ internal fun ProductConnectionScreen(view: ConnectionDisplay, events: Connection
     }
     ConnectionButton(R.string.wf_host_renew, view, events, ConnectionIntent.RENEW)
     ConnectionButton(R.string.wf_edition_copy_key_button, view, events, ConnectionIntent.COPY_PUBLIC)
-    if (rules.signedIn) ConnectionButton(R.string.wf_host_sign_out, view, events, ConnectionIntent.SIGN_OUT)
-    else
+    if (rules.signedIn) {
+        if (!rules.authorized) ConnectionButton(R.string.wf_host_sign_out, view, events, ConnectionIntent.SIGN_OUT)
+    } else {
         ConnectionButton(R.string.wf_host_clear_session, view, events, ConnectionIntent.RESET)
+    }
     SavedConnection(view, events)
-    tools()
-    PairEntry(view, events)
+    if (!rules.authorized) {
+        tools()
+        PairEntry(view, events)
+    }
     if (rules.signedIn && !rules.pending) {
         HorizontalDivider()
         ProductManualPairing("", { events.edit(ConnectionField.INVITATION, it) },
@@ -83,9 +95,15 @@ internal fun ProductConnectionScreen(view: ConnectionDisplay, events: Connection
 }
 
 @Composable
-private fun PairEntry(view: ConnectionDisplay, events: ConnectionEvents) {
+internal fun PairEntry(view: ConnectionDisplay, events: ConnectionEvents) {
     val rules = view.rules
     ProductPairTrigger(rules.capture, view.awaiting, rules.busy) { events.send(ConnectionIntent.SCAN) }
+    PairCapture(view, events)
+}
+
+@Composable
+internal fun PairCapture(view: ConnectionDisplay, events: ConnectionEvents) {
+    val rules = view.rules
     if (!rules.capture) return
     val close = { events.send(ConnectionIntent.CLOSE_SCAN) }
     if (view.sheet != null) WfV1PairSheet(view.sheet, rules.busy, close, events.pair)
@@ -106,7 +124,7 @@ private fun SavedConnection(view: ConnectionDisplay, events: ConnectionEvents) {
         Text(stringResource(R.string.wf_host_enable_screen_lock))
     if (rules.canSave) ConnectionButton(R.string.wf_host_save, view, events, ConnectionIntent.SAVE)
     if (rules.canRestore) ConnectionButton(R.string.wf_host_restore, view, events, ConnectionIntent.RESTORE)
-    UnbindPhone(view, events)
+    if (!rules.authorized) UnbindPhone(view, events)
 }
 
 @Composable

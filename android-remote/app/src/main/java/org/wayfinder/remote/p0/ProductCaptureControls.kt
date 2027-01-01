@@ -40,11 +40,13 @@ internal fun ProductCaptureEntry(
         if (issue != null) WfSectionTitle(issue.explanation, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         Text(stringResource(R.string.wf_v1f_scan_help))
         Text(stringResource(R.string.wf_access_privacy))
-        WfAction(R.string.wf_access_open_settings, primary = false, busy = busy, onClick = onSettings)
-        WfSectionTitle(R.string.wf_access_alternatives)
-        Text(stringResource(R.string.wf_access_photo_explain))
+        if (issue == ProductCaptureIssue.NO_HANDLER || issue == ProductCaptureIssue.RESTRICTED ||
+            issue == ProductCaptureIssue.UNAVAILABLE || issue == ProductCaptureIssue.SETTINGS_UNAVAILABLE)
+            WfAction(R.string.wf_access_open_settings, primary = false, busy = busy, onClick = onSettings)
         WfAction(R.string.wf_access_open_photo, primary = false, busy = busy, onClick = onPhoto)
-        Text(stringResource(if (loggedIn) R.string.wf_access_manual_in else R.string.wf_access_manual_out))
-        WfAction(R.string.wf_access_manual, primary = false, busy = busy, onClick = onManual)
+        if (issue != null) {
+            Text(stringResource(if (loggedIn) R.string.wf_access_manual_in else R.string.wf_access_manual_out))
+            WfAction(R.string.wf_access_manual, primary = false, busy = busy, onClick = onManual)
+        }
     }
 }

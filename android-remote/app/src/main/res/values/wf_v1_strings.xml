@@ -2,14 +2,14 @@
 <resources>
     <string name="wf_v1_brand">寻路</string>
     <string name="wf_v1_manage">远程管理家里的 OpenWrt</string>
-    <string name="wf_v1_welcome">连接家庭路由器</string>
-    <string name="wf_v1_welcome_explain">请从可信本地面板获取一次性邀请。挂失后也可以由获准的管理手机当面发出只读邀请。相机只用于扫描邀请。</string>
+    <string name="wf_v1_welcome">绑定这台管理手机</string>
+    <string name="wf_v1_welcome_explain">连上家里的 Wi-Fi，在旁路由的寻路面板点「绑定管理手机」。用系统相机拍下二维码，寻路读完会删除临时照片。</string>
     <string name="wf_v1_scan">扫码绑定</string>
     <string name="wf_v1_recovery">恢复管理权限</string>
     <string name="wf_v1_help">查看接入说明</string>
     <string name="wf_v1_close_help">收起接入说明</string>
-    <string name="wf_v1_manual">手动填写接入信息</string>
-    <string name="wf_v1_help_info">先在自己的 OpenWrt 上启用远程管理。通过可信面板或签发只读邀请的管理手机取得邀请。核对完整服务身份，通过系统浏览器登录，再请管理员核对批准。</string>
+    <string name="wf_v1_manual">使用旧版邀请或手工接入</string>
+    <string name="wf_v1_help_info">在寻路面板登录页，或「设置 → 远程管理」里找「绑定管理手机」。二维码只提供本地地址。请在本应用里用 OpenWrt 管理密码验证旁路由。首次启用外网管理时，再通过系统浏览器授权 Cloudflare。\n\n旧手机丢失时，在家扫码验证后先撤销旧手机。旧版邀请和其他管理手机发出的只读邀请仍需管理员批准。选择图片后，原图仍留在相册。</string>
     <string name="wf_v1_home">首页</string>
     <string name="wf_v1_routes">线路</string>
     <string name="wf_v1_terminals">终端</string>
@@ -80,7 +80,7 @@
     <string name="wf_v1_revoked">本机授权已撤销</string>
     <string name="wf_v1_revoked_explain">已停止实时更新，不再显示家庭数据。请联系可信本地管理员。</string>
     <string name="wf_v1_unbound">尚未绑定</string>
-    <string name="wf_v1_unbound_explain">先通过可信本地面板授权本机。</string>
+    <string name="wf_v1_unbound_explain">在家扫描寻路面板上的「绑定管理手机」二维码，验证旁路由并确认绑定。</string>
     <string name="wf_v1_start_over">返回绑定页</string>
     <string name="wf_v1_appearance">外观</string>
     <string name="wf_v1_follow_system">跟随系统</string>
@@ -101,7 +101,7 @@
     <string name="wf_v1_safe_actions">当前仅支持已授权的读取。</string>
     <string name="wf_v1_revision">数据版本 %1$d</string>
     <string name="wf_v1_account">本机管理权限</string>
-    <string name="wf_v1_scopes">授权对象由可信本地面板配置，应用不会提升权限。</string>
+    <string name="wf_v1_scopes">本机只能访问绑定时获准的内容。当前权限以旁路由的授权记录为准。</string>
     <string name="wf_v1_device_check">核对本机授权</string>
     <string name="wf_v1_device_check_explain">已完成浏览器登录。仍须向路由器核对本机授权；核对前不显示家庭数据。</string>
     <string name="wf_v1_retry_device_check">重新核对手机授权</string>

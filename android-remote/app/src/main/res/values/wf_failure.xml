@@ -31,7 +31,7 @@
     <string name="wf_failure_login_rejected">访问登录被拒或已过期。请重新登录。</string>
     <string name="wf_failure_service_mismatch">远程服务不接受这个请求。请确认路由器已安装并启用远程组件、版本与本应用匹配，且域名指向正确。</string>
     <string name="wf_failure_service_busy">远程服务暂时繁忙。请稍后重试。</string>
-    <string name="wf_failure_revoked">路由器已撤销本机授权。需要可信本地面板发出新邀请后重新配对。</string>
+    <string name="wf_failure_revoked">旁路由已撤销本机授权。请先解绑本机，回到家后重新扫码验证。</string>
     <string name="wf_failure_frozen">路由器已在本地冻结远程管理。请到路由器本地解冻并启用本次服务后手动重试。</string>
     <string name="wf_failure_approval_required">配对申请正在等待管理员批准。批准后请手动重试。</string>
     <string name="wf_failure_session_refused">路由器拒绝了本次会话，原因无法识别。请在可信本地面板核对。</string>

@@ -137,6 +137,8 @@ class MainActivity : ComponentActivity() {
     private val bindingVault by lazy { DeviceBindingVault(applicationContext) }
     private val credentials by lazy { ProductSessionCredentials(bindingVault) }
     private val workspace by lazy { ViewModelProvider(this)[ProductWorkspaceViewModel::class.java] }
+    private val setupOwner by lazy { ViewModelProvider(this)[TrustedSetupViewModel::class.java] }
+    private val setup get() = setupOwner.flow
     private val environment by lazy { ProductWorkspaceEnvironment(applicationContext) }
     private var persistedBinding: Boolean
         get() = Runtime.persistedBinding
@@ -158,6 +160,10 @@ class MainActivity : ComponentActivity() {
     @Suppress("unused")
     private val legacyDiagnosticPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { _ -> }
     private val cameraQr=registerForActivityResult(ActivityResultContracts.TakePicture()){ taken->
+        if (!consumeCapture(SetupCapture.CAMERA)) {
+            QrCapture.discard(this)
+            return@registerForActivityResult
+        }
         if (taken && !busy && productPairSheet) {
             val photo = QrCapture.file(this)
             readQrBitmap {
@@ -169,7 +175,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val photoQr = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { path ->
-        if (!productPairSheet) return@registerForActivityResult
+        if (!consumeCapture(SetupCapture.PHOTO) || !productPairSheet) return@registerForActivityResult
         when {
             path == null -> productCaptureIssue = ProductCaptureIssue.PHOTO_CANCELED
             path.scheme != "content" -> productCaptureIssue = ProductCaptureIssue.PHOTO_UNAVAILABLE
@@ -193,6 +199,12 @@ class MainActivity : ComponentActivity() {
         needsUnbind = connectionPrefs.getBoolean("needsUnbind", false)
         if (needsUnbind) refusal = FailureKind.REVOKED
         if (productLocked) Runtime.pairing.clear()
+        if (productLocked || needsUnbind) {
+            setup.exit()
+            setupOwner.capture = null
+        } else if (setupOwner.capture != null) {
+            productPairSheet = true
+        }
         persistedBinding = bindingVault.hasSaved()
         Runtime.session?.let {
             showBinding(it.binding,it.clientId)
@@ -209,6 +221,7 @@ class MainActivity : ComponentActivity() {
         }
         productWelcome=Runtime.session==null && !persistedBinding && loginDraft==null && !needsUnbind
         observeWorkspace()
+        observeSetup()
         setContent { WayfinderScreen(screen.value) }
         process(intent)
     }
@@ -299,7 +312,8 @@ class MainActivity : ComponentActivity() {
                         if (!background && !busy) status = getString(R.string.wf_workspace_pair_expired)
                     },
                     restore = {
-                        if (!background && reopenSaved(persistedBinding, Runtime.session != null, Runtime.pending != null,
+                        if (!background && setup.step == null && !productPairSheet &&
+                            reopenSaved(persistedBinding, Runtime.session != null, Runtime.pending != null,
                                 needsUnbind || connectionPrefs.getBoolean("signedOut", false), productLocked, Runtime.reopened)) {
                             Runtime.reopened = true
                             restoreBinding()
@@ -327,7 +341,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dispatchWorkspace(action: ProductWorkspaceIntent) {
-        if (background || isDestroyed || isFinishing) return
+        if (background || isDestroyed || isFinishing || setup.step != null) return
         val state = workspaceState()
         workspace.dispatch(action, state, busy) { intent ->
             when (intent) {
@@ -346,9 +360,9 @@ class MainActivity : ComponentActivity() {
                 }
                 ProductWorkspaceIntent.SignIn -> openLogin()
                 ProductWorkspaceIntent.Configure -> openProductSetup(false)
-                ProductWorkspaceIntent.Scan -> {
-                    openProductSetup(false)
+                ProductWorkspaceIntent.Scan, ProductWorkspaceIntent.Photo -> {
                     openProductPairSheet()
+                    if (intent == ProductWorkspaceIntent.Scan) startCameraPairing() else pickProductPairPhoto()
                 }
                 ProductWorkspaceIntent.Recover -> openProductSetup(true)
                 ProductWorkspaceIntent.ReturnToBinding -> {
@@ -412,7 +426,7 @@ class MainActivity : ComponentActivity() {
             renewalPending, productLocked, ::dispatchWorkspace, ::chooseAppearance, ::openNotice, notice,
             { if (draftNotice == notice && productAuthority === proof) draftNotice = null },
             diagnostic, recoveryDisplay(), recoveryEvents(), phones,
-            inviteApproval.takeIf { proof != null && !renewalPending }, strict, maintenance)
+            inviteApproval.takeIf { proof != null && !renewalPending }, strict, maintenance, setupDisplay())
     }
 
     private fun dismissStoredMaintenance() {
@@ -1275,7 +1289,9 @@ class MainActivity : ComponentActivity() {
         status = renewalFailure
     }
 
-    private fun recheckProductAuthority(recoveryCheck: Boolean = false, verifyViewer: InviteResult.Confirmed? = null) {
+    private fun recheckProductAuthority(
+        recoveryCheck: Boolean = false, verifyViewer: InviteResult.Confirmed? = null, loadHome: Boolean = false,
+    ) {
         if (productLocked || busy || watching || background) return
         val session = Runtime.session ?: return
         if (session.signInRequired) return
@@ -1299,7 +1315,8 @@ class MainActivity : ComponentActivity() {
         Runtime.io.execute {
             if (!current()) { show(epoch) {}; return@execute }
             try {
-                val verified = environment.reader(session, credentials, ::current, snapshots).recheck(checkPhones, checkPairing)
+                val verified = environment.reader(session, credentials, ::current, snapshots)
+                    .recheck(checkPhones, checkPairing || loadHome)
                 val proof = verified.authority
                 val home = verified.pages
                 show(epoch) {
@@ -1391,6 +1408,7 @@ class MainActivity : ComponentActivity() {
 
     private fun closeProductPairSheet() {
         productPairReadGeneration++
+        setupOwner.capture = null
         productPairSheet = false
         productCaptureIssue = null
         scannedQr = null
@@ -1426,7 +1444,7 @@ class MainActivity : ComponentActivity() {
         val scope = entryScope()
         val sheet = pairSheetState
         val attempt = productPairReadGeneration
-        fun current() = scopeActive(scope)
+        fun current() = scopeActive(scope) && setup.step == null
         return ConnectionEvents(
             send = { action ->
                 workspace.dispatch(action, connectionRules(), current(), ::dispatchConnection)
@@ -1481,6 +1499,7 @@ class MainActivity : ComponentActivity() {
                 invitation = ""
                 Runtime.pairing.clear()
                 closeProductPairSheet()
+                openProductSetup(false)
             }
             ConnectionIntent.CLOSE_SCAN -> closeProductPairSheet()
             ConnectionIntent.SUBMIT -> try { sendPair() } finally { invitation = "" }
@@ -1516,22 +1535,107 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun pickProductPairPhoto() {
-        if (!productPairSheet || busy || background || productLocked) return
+        if (!productPairSheet || busy || background || productLocked || setupOwner.capture != null) return
         productCaptureIssue = null
+        setupOwner.capture = SetupCapture.PHOTO
         try {
             photoQr.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } catch (_: Exception) {
+            setupOwner.capture = null
             productCaptureIssue = ProductCaptureIssue.PHOTO_UNAVAILABLE
         }
     }
 
     private fun startCameraPairing() {
-        if (!productPairSheet || busy || background || productLocked) return
+        if (!productPairSheet || busy || background || productLocked || setupOwner.capture != null) return
+        setupOwner.capture = SetupCapture.CAMERA
         try { cameraQr.launch(QrCapture.prepare(this)) }
         catch (error: Exception) {
             QrCapture.discard(this)
+            setupOwner.capture = null
             productCaptureIssue = productCaptureFailure(error)
         }
+    }
+
+    private fun consumeCapture(kind: SetupCapture): Boolean {
+        if (setupOwner.capture != kind || productLocked || needsUnbind || setup.step != null) return false
+        setupOwner.capture = null
+        return true
+    }
+
+    private fun beginTrustedSetup(locator: SetupLocator) {
+        if (productLocked || needsUnbind || background || setup.step != null) return
+        if (Runtime.session?.awaitingApprovalUntil?.isAfter(Instant.now()) == true) {
+            productCaptureIssue = ProductCaptureIssue.PENDING
+            return
+        }
+        closeProductPairSheet()
+        stopWatching()
+        forgetProductAuthority()
+        if (Runtime.pending != null) Runtime.invalidateLoginForEdit()
+        Runtime.pairing.clear()
+        invitation = ""
+        phoneAlias = ""
+        setup.begin(locator, productSetupOwner(bindingVault, getString(R.string.wf_setup_phone_name)))
+    }
+
+    private fun setupDisplay(): SetupDisplay? {
+        val shown = setupOwner.presentation ?: return null
+        if (productLocked || needsUnbind) return null
+        val owner = entryScope()
+        return SetupDisplay(shown, protectedLocalStorage, deviceState.canConfirm) { event ->
+            if (!scopeActive(owner) || shown !== setup.step || needsUnbind ||
+                event is SetupAction.Bind && event.maintain && !LocalDeviceConfirmation.available(this)) {
+                if (event is SetupAction.Verify) event.secret.fill(0)
+            } else {
+                setup.send(shown, event)
+                if (setup.step == null) {
+                    if (loggedIn) recheckProductAuthority()
+                    else if (!persistedBinding) {
+                        productWelcome = true
+                        openSetupFirst = false
+                        productGuideRequested = false
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeSetup() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (productLocked || needsUnbind) setup.exit() else setup.resume()
+                setup.effects.collect { command ->
+                    if (command == null || background || productLocked || needsUnbind ||
+                        isFinishing || isDestroyed || !setup.take(command)) return@collect
+                    when (command) {
+                        is SetupEffect.Browse -> try {
+                            startActivity(Intent(Intent.ACTION_VIEW, command.uri.toASCIIString().toUri())
+                                .addCategory(Intent.CATEGORY_BROWSABLE))
+                        } catch (_: Exception) {
+                            setup.noBrowser()
+                        }
+                        is SetupEffect.Check -> enterBoundPhone(command)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Only after the signed device check. The home read validates the live grant before replacing the vault. */
+    private fun enterBoundPhone(command: SetupEffect.Check) {
+        val source = command.request
+        clear(forgetConnection = false)
+        val session = ProductSession(source.binding, command.grant, source.metadata, source.clientId,
+            Runtime.savedConnections.begin(), mayKeepLogin = true)
+        Runtime.installSession(Runtime.epoch.get(), session)
+        showBinding(source.binding, source.clientId)
+        openSetupFirst = false
+        setupForRecovery = false
+        productWelcome = false
+        productGuideRequested = false
+        syncLogin()
+        recheckProductAuthority(loadHome = true)
     }
 
     private fun oldPhoneIdentity(): String? {
@@ -1627,7 +1731,9 @@ class MainActivity : ComponentActivity() {
         defaultPath.start()
         Runtime.session?.takeIf { !productLocked && !it.signInRequired && it.token.refresh != null }
             ?.let { refreshInBackground(it, it.token) }
-        if (Runtime.session?.awaitingApprovalUntil?.isAfter(Instant.now()) == true) {
+        if (setup.step != null) {
+            Runtime.recheckOnReturn = false
+        } else if (Runtime.session?.awaitingApprovalUntil?.isAfter(Instant.now()) == true) {
             recheckProductAuthority()
         } else if (Runtime.recheckOnReturn) {
             // Posted so that a result from another screen is handled first.
@@ -1658,6 +1764,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        setup.pause()
         restrictPairingToBrowser()
         leaveProductRecovery()
         super.onPause()
@@ -1667,7 +1774,9 @@ class MainActivity : ComponentActivity() {
         foregroundVisible = false
         defaultPath.stop()
         // A pairing import returns to its own sheet instead.
-        Runtime.recheckOnReturn = productAuthority != null && !productPairSheet
+        Runtime.recheckOnReturn = productAuthority != null && !productPairSheet && setup.step == null
+        setup.stopped(isChangingConfigurations, productLocked ||
+            getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true)
         restrictPairingToBrowser()
         interruptRemotePresentation(leavingForBrowser = true)
         if (Runtime.session!=null) status=getString(R.string.wf_host_read_paused)
@@ -1677,6 +1786,7 @@ class MainActivity : ComponentActivity() {
     private fun changedDefaultPath(nowAvailable:Boolean) {
         if (background || isDestroyed || isFinishing) return
         Runtime.http.connectionPool.evictAll()
+        setup.changedNetwork()
         if (Runtime.session == null) {
             Runtime.pairing.clear()
             return
@@ -1777,6 +1887,10 @@ class MainActivity : ComponentActivity() {
         }
         val data=i.dataString ?: return
         setIntent(Intent(Intent.ACTION_MAIN))
+        if (setup.step != null) {
+            setup.callback(data)
+            return
+        }
         val p=Runtime.pending ?: run {
             // Explicit intents may bypass the Manifest filter; do not read the callback query.
             if (!runCatching { matchesAppCallbackAddress(URI(data)) }.getOrDefault(false)) return
@@ -1828,6 +1942,10 @@ class MainActivity : ComponentActivity() {
                     showBinding(p.binding,p.clientId)
                     panel=P0StatusPanel.ready()
                     status=getString(R.string.wf_host_logged_in)
+                    if (keep && persistedBinding && !setupForRecovery &&
+                        !background && !productLocked && currentImportedDeadline() == null) window.decorView.post {
+                        if (Runtime.session === session && setup.step == null) recheckProductAuthority(loadHome = true)
+                    }
                 }
             } catch (failure: Exception) {
                 show(ticket) {
@@ -2005,7 +2123,7 @@ class MainActivity : ComponentActivity() {
                     status=getString(R.string.wf_host_local_identity_checked)
                     // Go on to the device check, which opens the home page for an approved phone.
                     window.decorView.post {
-                        if (Runtime.session === session) recheckProductAuthority()
+                        if (Runtime.session === session && setup.step == null) recheckProductAuthority(loadHome = true)
                     }
                 }
             }catch(failure:LoginFailure){
@@ -2703,9 +2821,16 @@ class MainActivity : ComponentActivity() {
         Runtime.io.execute {
             try {
                 val bitmap=load()
-                val data=try { parseQrPairing(decodePairQr(bitmap),Instant.now()) } finally { bitmap.recycle() }
+                val text = try { decodePairQr(bitmap) } finally { bitmap.recycle() }
+                val locator = SetupLocator.parse(text)
+                val data = if (locator == null) parseQrPairing(text, Instant.now()) else null
                 show(e) {
                     if (canPresent()) {
+                        if (locator != null) {
+                            beginTrustedSetup(locator)
+                            return@show
+                        }
+                        if (productWelcome) openProductSetup(false)
                         scannedQr = data
                         productCaptureIssue = null
                         status = getString(R.string.wf_workspace_pair_loaded)
@@ -3064,6 +3189,7 @@ class MainActivity : ComponentActivity() {
 
     // Ends the session. The saved connection and its trial receipt go only when they are forgotten.
     private fun clear(forgetConnection: Boolean) {
+        setup.exit()
         invalidateDiagnostic()
         strictOperation = null
         if (forgetConnection) {

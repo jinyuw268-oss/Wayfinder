@@ -65,26 +65,44 @@ internal fun wfRecoveryNoticeForPage(page: WfPage, notice: RecoveryAuthorityProj
 
 @Composable
 internal fun WfV1Welcome(
-    scan: () -> Unit, recovery: () -> Unit, configure: () -> Unit, startWithHelp: Boolean = false,
+    scan: () -> Unit, photo: () -> Unit, recovery: () -> Unit, configure: () -> Unit, startWithHelp: Boolean = false,
     guideNotice: String? = null, appearance: WfV1Appearance = WfV1Appearance.SYSTEM,
+    busy: Boolean = false, capture: @Composable () -> Unit = {},
 ) {
     var help by rememberSaveable(startWithHelp) { mutableStateOf(startWithHelp) }
+    var recovering by remember { mutableStateOf(false) }
     WfV1Theme(appearance) {
         WfFullColumn {
             WfHero(R.string.wf_v1_brand, R.string.wf_v1_manage, compass = true)
             WfContentCard {
                 WfSectionTitle(R.string.wf_v1_welcome)
                 Text(stringResource(R.string.wf_v1_welcome_explain))
+                WfAction(R.string.wf_v1_scan, busy = busy, onClick = scan)
+                WfAction(R.string.wf_setup_photo, primary = false, busy = busy, onClick = photo)
+                Text(stringResource(R.string.wf_setup_photo_notice))
             }
-            WfButton(R.string.wf_v1_scan, scan)
-            WfButton(R.string.wf_v1_recovery, recovery, primary = false)
+            WfButton(R.string.wf_v1_recovery, { recovering = true }, primary = false, enabled = !busy)
             WfButton(if (help) R.string.wf_v1_close_help else R.string.wf_v1_help, { help = !help }, primary = false)
             guideNotice?.let { Text(it) }
             if (help) WfContentCard {
                 Text(stringResource(R.string.wf_v1_help_info))
-                WfButton(R.string.wf_v1_manual, configure, primary = false)
+                WfButton(R.string.wf_v1_manual, configure, primary = false, enabled = !busy)
             }
         }
+        if (recovering) WfReviewSheet(
+            title = R.string.wf_v1_recovery, close = { recovering = false },
+            actions = {
+                WfAction(R.string.wf_setup_scan_recovery, busy = busy) { recovering = false; scan() }
+                WfAction(R.string.wf_workspace_cancel, primary = false) { recovering = false }
+            },
+        ) {
+            Text(stringResource(R.string.wf_setup_recover_help))
+            WfAction(R.string.wf_setup_recover_other, primary = false, busy = busy) {
+                recovering = false
+                recovery()
+            }
+        }
+        capture()
     }
 }
 
@@ -126,6 +144,7 @@ internal fun WfV1Workspace(
     chooseAppearance: ((WfV1Appearance) -> Unit)? = null,
     notices: WfNoticeContent = WfNoticeContent(),
     openNotice: (WfNoticeId?) -> Unit = {},
+    localPairing: (@Composable () -> Unit)? = null,
     settings: @Composable () -> Unit,
 ) {
     var localMode by remember { mutableStateOf(WfV1Appearance.SYSTEM) }
@@ -136,7 +155,7 @@ internal fun WfV1Workspace(
         if (access != WfV1Access.AUTHORIZED) {
             // Moving out of AUTHORIZED removes all page, filter and detail state.
             // In particular no stale authorized object can be recovered by navigating back.
-            WfAccessOnly(access, message, busy, retrySignIn, showSetup, returnToBinding, signInAgain, settings)
+            WfAccessOnly(access, message, busy, retrySignIn, showSetup, returnToBinding, signInAgain, localPairing, settings)
         } else {
             WfAuthorized(overview, message, busy, snapshots, readTyped, watching, observe, stopObserve,
                 appearance, setAppearance, available, strictDetail, activeDiagnostic, recoveryNotice, closeRecoveryNotice,
@@ -157,6 +176,7 @@ private fun WfAccessOnly(
     showSetup: Boolean,
     returnToBinding: (() -> Unit)?,
     signInAgain: (() -> Unit)?,
+    localPairing: (@Composable () -> Unit)?,
     setup: @Composable () -> Unit,
 ) {
     val (title, explanation) = when (access) {
@@ -188,6 +208,7 @@ private fun WfAccessOnly(
                 if (message.isNotBlank()) Text(message, color = LocalWfV1Palette.current.muted)
                 returnToBinding?.let { WfButton(R.string.wf_v1_start_over, it, primary = false, enabled = !busy) }
             }
+            if (access == WfV1Access.FROZEN || access == WfV1Access.SESSION_EXPIRED) localPairing?.invoke()
             return@WfFullColumn
         }
         WfContentCard {
@@ -211,6 +232,8 @@ private fun WfAccessOnly(
         if (access == WfV1Access.NEEDS_DEVICE_CHECK) signInAgain?.let {
             WfButton(R.string.wf_v1_sign_in_again, it, primary = false, enabled = !busy)
         }
+        if (!showSetup && access in setOf(WfV1Access.NEEDS_SIGN_IN, WfV1Access.NEEDS_DEVICE_CHECK))
+            localPairing?.invoke()
         returnToBinding?.takeIf { access != WfV1Access.FROZEN }?.let {
             WfButton(R.string.wf_v1_start_over, it, primary = false, enabled = !busy)
         }

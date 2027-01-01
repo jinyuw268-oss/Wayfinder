@@ -32,7 +32,7 @@
 | --- | --- |
 | 已发布的基础版 | 从 [Releases](https://github.com/jinyuw268-oss/Wayfinder/releases) 下载同一版本的安装包、校验文件和安装脚本 |
 | 严格代理设备 | 从 `main` 构建。`v0.1.0` 发布包早于该功能，不能仅凭文件名判断是否包含它 |
-| Android 远程管理 | `main` 提供手机端和配套管理扩展源码。扩展单独安装，默认关闭。APK 构建结果未签名，尚无正式安装包。请先阅读[兼容性说明](docs/remote-compatibility.md) |
+| Android 远程管理 | `main` 提供手机端源码。全新安装的主插件内置接入组件，授权前只在家庭网络验证管理员。尚未发布正式签名的 APK。请先阅读[兼容性说明](docs/remote-compatibility.md) |
 
 **升级前先备份。** 当前主分支使用设置结构版本 3，旧版不能直接读取。请单独保留旧版本可用的配置和独立保护设置，降级或卸载前先确认设备保护不会中断。
 
@@ -46,11 +46,11 @@
 bash build.sh
 ```
 
-请以普通用户运行。脚本检查依赖和接口，编译前端、Go 服务及内核，并验证安装包。默认输出在 `out/package/`，包含 x86-64 主包、安装脚本、内核对应源码、独立的手机管理扩展和校验文件。自定义版本号可用 `WAYFINDER_VERSION`。默认文件名沿用 `0.1.0`，核对版本时请同时检查来源和摘要。
+请以普通用户运行。脚本检查依赖和接口，编译前端、Go 服务及内核，并验证安装包。默认输出在 `out/package/`，包含 x86-64 主包、安装脚本、内核对应源码、手机管理组件的独立维护包和校验文件。自定义版本号可用 `WAYFINDER_VERSION`。默认文件名沿用 `0.1.0`，核对版本时请同时检查来源和摘要。
 
 ### 可选的 Android 客户端
 
-在开发机准备 JDK 17、Gradle 8.13、Android SDK Platform 36.1 和 Build-Tools 36.1.0。用 `ANDROID_HOME` 指向本机 SDK 目录，进入仓库根目录后运行以下命令。
+请从完整仓库构建。准备 JDK 17、Gradle 8.13、Android SDK Platform 36.1、Build-Tools 36.1.0、NDK 23.1.7779620、Python 3.9 或更高版本以及 Go 1.27.3。`ANDROID_HOME` 指向本机 SDK，NDK 在其他位置时用 `ANDROID_NDK_HOME` 指向该版本。进入仓库根目录后运行以下命令。
 
 ```sh
 cd android-remote
@@ -74,7 +74,7 @@ sha256sum -c wayfinder-0.1.0-linux-amd64.tar.gz.sha256 &&
 
 - [接入终端与排查问题](docs/guide.md)介绍手动设置、DHCP、DNS 与恢复原网关。升级和回退见[安装说明](packaging/README.md)。
 - [严格代理](docs/strict-proxy.md)介绍设备保护与 Windows 检查脚本。[统一检测和主备维护](docs/strict-live-observers.md)列出运行条件，启用原子租约所需的系统模块须与目标内核匹配。
-- 需要远程管理时，请先从可信本地网络完成[管理扩展安装与初始化](packaging/openwrt-remote-product/OWNER.md)，再按[手机管理手册](docs/remote-management.md)配对、授权并准备恢复方式。手机只管理获准的对象，代理流量仍由 OpenWrt 处理。请勿将管理面板或本机授权页面直接映射到公网。
+- 全新安装后，在家打开寻路面板，点「绑定管理手机」。用签名 App 扫码验证旁路由管理员，首次使用时授权 Cloudflare 并选空闲域名。确认绑定后，再用移动数据检查能否访问。手机管理权限和代理分流独立设置。参见[手机管理与恢复](docs/remote-management.md)及[旧版维护说明](packaging/openwrt-remote-product/OWNER.md)。
 
 ## 内核与许可
 

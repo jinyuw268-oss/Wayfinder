@@ -8,6 +8,7 @@ import (
 
 const Directory = "/var/run/wayfinder-remote-product"
 const Session = Directory + "/session.sock"
+const Setup = Directory + "/setup.sock"
 
 // Peer authenticates the actual connected Unix socket, independently of
 // request headers or the ownership of the socket's directory entry.

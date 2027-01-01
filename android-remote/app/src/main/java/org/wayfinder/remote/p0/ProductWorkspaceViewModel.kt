@@ -32,6 +32,7 @@ internal sealed interface ProductWorkspaceIntent {
     data object SignIn : ProductWorkspaceIntent
     data object Configure : ProductWorkspaceIntent
     data object Scan : ProductWorkspaceIntent
+    data object Photo : ProductWorkspaceIntent
     data object Recover : ProductWorkspaceIntent
     data object ReturnToBinding : ProductWorkspaceIntent
     data object CloseRecoveryNotice : ProductWorkspaceIntent

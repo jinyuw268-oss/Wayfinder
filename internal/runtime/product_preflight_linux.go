@@ -85,7 +85,11 @@ func parseConnectorVersion(b []byte) string {
 // Inspect only the fixed root-owned installation. Pin the executable by
 // descriptor and drop user, group and inherited environment before execution.
 func installedConnectorVersion(ctx context.Context) string {
-	dir, err := openStrictWriteOwnerDirectory("/usr/bin", false)
+	return connectorVersionIn(ctx, "/usr/bin")
+}
+
+func connectorVersionIn(ctx context.Context, directory string) string {
+	dir, err := openStrictWriteOwnerDirectory(directory, false)
 	if err != nil {
 		return ""
 	}

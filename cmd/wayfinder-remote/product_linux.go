@@ -67,6 +67,11 @@ func productCommand(args []string) (bool, error) {
 			return true, errProduct
 		}
 		return true, initializeProduct()
+	case "product-setup":
+		if len(args) != 2 || os.Geteuid() == 0 || os.Getegid() == 0 {
+			return true, errProduct
+		}
+		return true, runLocalSetup(args[1])
 	case "product-ingress":
 		f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 		port := f.Int("port", 24876, "loopback session port")

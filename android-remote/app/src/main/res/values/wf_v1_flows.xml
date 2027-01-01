@@ -2,8 +2,8 @@
 <resources>
     <string name="wf_v1f_expired">邀请或核对码已过期</string>
     <string name="wf_v1f_expired_explain">停止使用此邀请。请让本地管理员重新生成一次性二维码。</string>
-    <string name="wf_v1f_scan_title">扫描一次性配对二维码</string>
-    <string name="wf_v1f_scan_help">首次绑定，请让管理员在寻路本机管理页打开「手机和权限」，填写「授权对象」，点「生成一次性邀请」。用这台手机拍下页面上的二维码。只有文字邀请码时，请选「手工接入」。\n\n挂失换机时，也可让获准的管理手机点「当面显示邀请」，出示只读配对二维码。\n\n相机只用于读取一次性邀请。扫码不会建立授权，也不会自动打开浏览器。</string>
+    <string name="wf_v1f_scan_title">扫描寻路面板上的二维码</string>
+    <string name="wf_v1f_scan_help">在同一家庭网络打开寻路面板，点「绑定管理手机」。已登录时，请到「设置 → 远程管理」查找。</string>
     <string name="wf_v1f_identity_title">核对服务身份</string>
     <string name="wf_v1f_identity_help">请与可信本地面板逐项对照。不认识目标，或指纹不相同，请取消。</string>
     <string name="wf_v1f_origin">管理服务域名</string>
@@ -37,9 +37,9 @@
     <string name="wf_v1f_locked_help">当前不显示家庭数据。重新验证本机身份后，再读取新状态。</string>
     <string name="wf_v1f_unlock">在系统界面验证身份</string>
     <string name="wf_v1f_frozen">远程授权已冻结</string>
-    <string name="wf_v1f_frozen_help">当前不显示家庭数据。请在路由器本地解冻远程管理并启用本次服务，然后重新核对；本机不能解冻。</string>
+    <string name="wf_v1f_frozen_help">冻结时不显示家庭数据。可在家扫描寻路面板的二维码，验证旁路由后按提示恢复。不能通过外网解冻。</string>
     <string name="wf_v1f_revoked">本机授权已撤销</string>
-    <string name="wf_v1f_revoked_help">当前远程授权已撤销，已停止读取。请返回绑定页，按提示解绑本机再扫新邀请。请勿删除其他路由器的连接。</string>
+    <string name="wf_v1f_revoked_help">已停止读取。请返回绑定页，按提示解绑本机。回到家后，扫寻路面板上的「绑定管理手机」二维码重新验证。请勿删除其他旁路由的连接。</string>
     <string name="wf_v1f_session_expired">身份会话已到期</string>
     <string name="wf_v1f_session_help">重新登录后仍要重新核对本机授权。</string>
     <string name="wf_v1f_unverified">本机授权待核实</string>

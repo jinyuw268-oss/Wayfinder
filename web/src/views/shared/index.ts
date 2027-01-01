@@ -125,6 +125,9 @@ export { default as ReorderList } from './ReorderList.vue'
 // 复制按钮。
 export { default as CopyButton } from './CopyButton.vue'
 
+// 只提供局域网定位码，手机独立验证管理权限。
+export { default as AdminPhoneBinding } from './AdminPhoneBinding.vue'
+
 // 设置子页分节、带说明的开关行、表单保存栏。
 export { default as SettingsSection } from './SettingsSection.vue'
 export { default as NameField } from './NameField.vue'
