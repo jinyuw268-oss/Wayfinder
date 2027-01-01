@@ -11,9 +11,15 @@ private val fingerprintPattern = Regex("[a-f0-9]{64}")
 private val pairingOpaque = Regex("[A-Za-z0-9_-]{24,64}")
 private val pairingObject = Regex("[A-Za-z0-9_-]{1,64}")
 
-internal fun validDeviceAlias(alias: String): Boolean = alias.trim() == alias &&
-    alias.toByteArray(Charsets.UTF_8).size in 1..80 &&
-    alias.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+internal fun validDeviceAlias(alias: String): Boolean = validPhoneLabel(alias, 80)
+
+// The router can carry earlier locally registered labels of up to 96 bytes.
+// Keep the stricter limit for all new submissions and signed challenges.
+internal fun validRegisteredAlias(alias: String): Boolean = validPhoneLabel(alias, 96)
+
+private fun validPhoneLabel(alias: String, limit: Int): Boolean = alias.trim() == alias &&
+    alias.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() } &&
+    runCatching { alias.encodeToByteArray(throwOnInvalidSequence = true).size in 1..limit }.getOrDefault(false)
 
 internal fun validInvitation(secret: String): Boolean {
     if (secret.length != 43 || !pairingOpaque.matches(secret)) return false

@@ -96,8 +96,7 @@ internal class SetupPhone(
     val id: String, val alias: String, val role: SetupRole, val registeredAt: Instant, val self: Boolean,
 ) {
     init {
-        require(fullDeviceId.matches(id) && validDeviceAlias(alias))
-        alias.encodeToByteArray(throwOnInvalidSequence = true)
+        require(fullDeviceId.matches(id) && validRegisteredAlias(alias))
     }
     override fun toString() = "[registered phone]"
 }

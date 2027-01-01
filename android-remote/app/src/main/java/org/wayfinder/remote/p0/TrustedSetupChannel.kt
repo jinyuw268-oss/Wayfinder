@@ -23,6 +23,7 @@ internal object TrustedSetupNative : SetupCalls {
 internal enum class SetupIssue {
     INVALID, NETWORK, DENIED, EXPIRED, UNAVAILABLE, CONFLICT, UNSUPPORTED, BUSY,
     SAVED, ACCESS, BROWSER, INTERRUPTED, UNCERTAIN, REVOKE_UNKNOWN, AUTHORITY,
+    LOGIN_INTERRUPTED, LOCAL_INTERRUPTED, INVITE_INTERRUPTED, CLAIM_INTERRUPTED, CLAIM_EXPIRED,
     CF_AUTH, CF_ACCOUNT_MFA, CF_ACCOUNT, CF_FREE, CF_LOGIN_MFA, CF_LAUNCHER, CF_ZONE, CF_CLOUD, CF_INSTALL, CF_CLEANUP,
 }
 
@@ -228,10 +229,16 @@ internal class TrustedSetupChannel(private val calls: SetupCalls, val deviceId: 
 
     fun confirm(ref: String, receipt: PairReceipt) {
         require(fullDeviceId.matches(ref) && receipt.deviceId == deviceId && inviteConfirmationCode.matches(receipt.code))
-        require(Instant.now().isBefore(receipt.expiresAt))
-        require(request("confirm") {
-            put("ref", ref).put("deviceId", deviceId).put("code", receipt.code)
-        } == SetupReply.Bound)
+        if (!Instant.now().isBefore(receipt.expiresAt)) throw SetupFailure(SetupIssue.CLAIM_EXPIRED)
+        try {
+            require(request("confirm") {
+                put("ref", ref).put("deviceId", deviceId).put("code", receipt.code)
+            } == SetupReply.Bound)
+        } catch (_: Exception) {
+            // Only a dispatched confirmation may have registered the phone.
+            // A lost response never permits an automatic repeat.
+            throw SetupFailure(SetupIssue.UNCERTAIN)
+        }
     }
 
     fun close(cancel: Boolean) {

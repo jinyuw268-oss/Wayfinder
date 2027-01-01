@@ -1,8 +1,13 @@
 package org.wayfinder.remote.p0.ui.v1
 
+import android.view.View
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -12,16 +17,28 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.getTextLayoutResult
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setSelection
@@ -61,24 +78,81 @@ internal fun WfWriteOnlyField(
 private fun CharSequence.isEntryBoundary(offset: Int): Boolean =
     offset in 0..length && (offset == 0 || offset == length || !Character.isSurrogatePair(this[offset - 1], this[offset]))
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WfSecureEntry(
     input: TextFieldState, enabled: Boolean, label: String, errorLabel: String?,
     maxLength: Int, focus: FocusRequester?,
 ) {
     Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+    val modifier = if (focus != null) Modifier.focusRequester(focus) else Modifier
+    SecureEditor(input, enabled, label, errorLabel, maxLength, modifier.fillMaxWidth(), revealed = false)
+    SecureError(errorLabel)
+}
+
+/** Only the administrator's own local setup password has a visual reveal control. */
+@Composable
+internal fun WfRouterPassword(
+    input: TextFieldState, enabled: Boolean, invalid: Boolean,
+    reveal: Boolean, onReveal: (Boolean) -> Unit,
+) {
+    val label = stringResource(R.string.wf_setup_password)
+    val error = if (invalid) stringResource(R.string.wf_setup_password_invalid) else null
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val window = LocalWindowInfo.current
+    val visible = enabled && focused && window.isWindowFocused && reveal
+    val action = stringResource(if (visible) R.string.wf_setup_hide_password else R.string.wf_setup_show_password)
+    // SecureTextField advertises a password to Android autofill. This single-step
+    // screen must never offer the router password to a save service.
+    val host = LocalView.current
+    DisposableEffect(host) {
+        val previous = host.importantForAutofill
+        host.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        onDispose { host.importantForAutofill = previous }
+    }
+    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clearAndSetSemantics {})
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(WfV1Space.actionGap),
+        verticalAlignment = Alignment.CenterVertically) {
+        SecureEditor(input, enabled, label, error, 256, Modifier.weight(1f).focusRequester(focus)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) onReveal(false)
+            }, revealed = visible)
+        TextButton(
+            enabled = enabled && window.isWindowFocused,
+            modifier = Modifier.sizeIn(minWidth = WfV1Size.minTap, minHeight = WfV1Size.minTap)
+                .semantics { contentDescription = action },
+            contentPadding = PaddingValues(WfV1Space.iconGap),
+            onClick = {
+                // Keyboard users may have tabbed out of the editor to this button.
+                onReveal(!visible && window.isWindowFocused && (focused || focus.requestFocus(FocusDirection.Enter)))
+            },
+        ) {
+            Text(stringResource(if (visible) R.string.wf_setup_hide else R.string.wf_setup_show),
+                Modifier.clearAndSetSemantics {})
+        }
+    }
+    SecureError(error)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SecureEditor(
+    input: TextFieldState, enabled: Boolean, label: String, errorLabel: String?,
+    maxLength: Int, modifier: Modifier, revealed: Boolean,
+) {
     SecureTextField(
         state = input,
         enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = WfV1Size.minTap)
-            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+        modifier = modifier.heightIn(min = WfV1Size.minTap)
             .semantics {
                 // The password flag alone does not redact the accessible value. Keep UTF-16
                 // offsets aligned with the editor so selection and replacement still work.
                 val hidden = AnnotatedString("•".repeat(input.text.length))
                 this[SemanticsProperties.EditableText] = hidden
                 this[SemanticsProperties.InputText] = hidden
+                // A visible layout contains the unmasked text even though the node is private.
+                if (revealed) getTextLayoutResult { false }
                 textSelectionRange = input.selection
                 // The visual password mask uses one dot per code point. Accessibility actions
                 // address the UTF-16 mask above, so do not remap them via the visual mask.
@@ -94,11 +168,15 @@ internal fun WfSecureEntry(
                 contentDescription = label
                 if (errorLabel != null) error(errorLabel)
             },
-        textObfuscationMode = TextObfuscationMode.Hidden,
+        textObfuscationMode = if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         inputTransformation = InputTransformation.maxLength(maxLength),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         isError = errorLabel != null,
     )
+}
+
+@Composable
+private fun SecureError(errorLabel: String?) {
     if (errorLabel != null) Text(
         errorLabel,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },

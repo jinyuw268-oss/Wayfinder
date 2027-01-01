@@ -4,6 +4,8 @@ import java.net.URI
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 import org.wayfinder.remote.p0.ProductRuntime as Runtime
 
 /** The existing Access exchange and the router's signed device challenge stay independent. */
@@ -89,35 +91,49 @@ internal class SetupLogin(val request: Pending, val consent: SetupConsent) {
 }
 
 /** No invitation is requested during browser login. The one-use deadline covers only machine work. */
-internal fun signSetupRequest(
-    channel: TrustedSetupChannel, login: SetupLogin, callback: URI, access: SetupAccess, live: () -> Boolean,
+internal suspend fun signSetupRequest(
+    current: SetupAttempt, login: SetupLogin, callback: URI, io: CoroutineDispatcher,
+    live: () -> Boolean, show: (SetupWork) -> Unit,
 ): Token {
     fun checkLive() { if (!live()) throw SetupFailure(SetupIssue.INTERRUPTED) }
-    checkLive()
-    val approved = login.consent
-    callbackCode(login.request, callback, Instant.now())
-    val grant = access.redeem(login.request, callback)
-    checkLive()
-    val offer = if (approved.existing) SetupReply.Already else channel.invite(approved.maintain)
-    if (offer is SetupReply.Invited) {
+    // Publish each stage on the foreground owner before dispatching any I/O.
+    // A late result after a network change or stop cannot start the next stage.
+    suspend fun <T> stage(kind: SetupWork, call: () -> T): T {
         checkLive()
-        val expected = SetupPairIntent(channel.deviceId, approved.profile.scope)
-        val receipt = access.claim(approved.profile.binding, grant, offer.invitation, approved.alias, expected, live)
-        require(receipt.alias == approved.alias && expected.accepts(receipt.deviceId, receipt.requestedScope))
-        checkLive()
-        try {
-            channel.confirm(offer.ref, receipt)
-        } catch (_: Exception) {
-            // A lost reply does not prove the router failed to register this device. Never auto-repeat.
-            throw SetupFailure(SetupIssue.UNCERTAIN)
+        show(kind)
+        return withContext(io) {
+            checkLive()
+            call()
         }
+    }
+    val channel = current.channel
+    val access = current.access
+    val approved = login.consent
+    val grant = stage(SetupWork.REDEEM) {
+        callbackCode(login.request, callback, Instant.now())
+        access.redeem(login.request, callback)
+    }
+    val offer = if (approved.existing) SetupReply.Already else {
+        // Check the original authenticated channel and enrollment epoch after
+        // the browser round trip, before asking the router to change anything.
+        stage(SetupWork.RECHECK) { channel.phones() }
+        stage(SetupWork.BIND) { channel.invite(approved.maintain) }
+    }
+    if (offer is SetupReply.Invited) {
+        val expected = SetupPairIntent(channel.deviceId, approved.profile.scope)
+        val receipt = stage(SetupWork.CLAIM) {
+            access.claim(approved.profile.binding, grant, offer.invitation, approved.alias, expected, live)
+        }
+        require(receipt.alias == approved.alias && expected.accepts(receipt.deviceId, receipt.requestedScope))
+        stage(SetupWork.CONFIRM) { channel.confirm(offer.ref, receipt) }
     } else require(offer == SetupReply.Already)
     // Never install a session on a local receipt alone, including when recovering an existing binding.
-    checkLive()
-    try {
-        access.verify(approved.profile.binding, grant, channel.deviceId, live)
-    } catch (_: Exception) {
-        throw SetupFailure(SetupIssue.AUTHORITY)
+    stage(SetupWork.CHECK) {
+        try {
+            access.verify(approved.profile.binding, grant, channel.deviceId, live)
+        } catch (_: Exception) {
+            throw SetupFailure(SetupIssue.AUTHORITY)
+        }
     }
     checkLive()
     return grant

@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -27,6 +28,7 @@ import org.wayfinder.remote.p0.ui.v1.WfFieldValue
 import org.wayfinder.remote.p0.ui.v1.WfFullColumn
 import org.wayfinder.remote.p0.ui.v1.WfRadioOption
 import org.wayfinder.remote.p0.ui.v1.WfReviewSheet
+import org.wayfinder.remote.p0.ui.v1.WfRouterPassword
 import org.wayfinder.remote.p0.ui.v1.WfSectionTitle
 import org.wayfinder.remote.p0.ui.v1.WfV1Appearance
 import org.wayfinder.remote.p0.ui.v1.WfV1Theme
@@ -91,8 +93,8 @@ internal fun TrustedSetupScreen(view: SetupDisplay, appearance: WfV1Appearance) 
                                 WfSectionTitle(step.work.label,
                                     Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                                 Text(stringResource(R.string.wf_setup_work_help))
-                                if (step.work in setOf(SetupWork.APPLY, SetupWork.BIND, SetupWork.THAW,
-                                        SetupWork.CHECK, SetupWork.REVOKE))
+                                if (step.work in setOf(SetupWork.APPLY, SetupWork.CONFIRM,
+                                        SetupWork.THAW, SetupWork.REVOKE))
                                     Text(stringResource(R.string.wf_setup_uncertain_exit))
                             }
                             is SetupStep.Password -> Unit
@@ -114,16 +116,21 @@ private fun PasswordEntry(step: SetupStep.Password, send: (SetupAction) -> Unit)
     val input = rememberAccessInput()
     var discard by remember { mutableStateOf(false) }
     var invalid by remember { mutableStateOf(false) }
-    val back = { if (input.text.isNotEmpty()) discard = true else send(SetupAction.Exit) }
+    // A window focus transition or the foreground epoch above discards consent.
+    var reveal by remember(LocalWindowInfo.current.isWindowFocused) { mutableStateOf(false) }
+    val back = {
+        reveal = false
+        if (input.text.isNotEmpty()) discard = true else send(SetupAction.Exit)
+    }
     Box(Modifier.fillMaxSize().wfV1PredictiveBack(!discard, 0L, back)) {
         WfFullColumn {
             WfContentCard {
                 WfSectionTitle(R.string.wf_setup_verify_title)
                 Text(stringResource(R.string.wf_setup_verify_help))
                 step.issue?.let { SetupMessage(it) }
-                ProductAccessSecret(input, R.string.wf_setup_password, 256, !discard,
-                    if (invalid) stringResource(R.string.wf_setup_password_invalid) else null)
+                WfRouterPassword(input, !discard, invalid, reveal) { reveal = it }
                 WfAction(R.string.wf_setup_verify, enabled = !discard && input.text.isNotEmpty()) {
+                    reveal = false
                     val bytes = setupSecret(input.text)
                     invalid = bytes == null
                     input.eraseAccessInput()
@@ -291,7 +298,11 @@ private val SetupWork.label: Int get() = when (this) {
     SetupWork.PHONES -> R.string.wf_setup_busy_phones
     SetupWork.REVOKE -> R.string.wf_setup_busy_revoke
     SetupWork.SIGN_IN -> R.string.wf_setup_busy_sign_in
+    SetupWork.REDEEM -> R.string.wf_setup_busy_redeem
+    SetupWork.RECHECK -> R.string.wf_setup_busy_recheck
     SetupWork.BIND -> R.string.wf_setup_busy_bind
+    SetupWork.CLAIM -> R.string.wf_setup_busy_claim
+    SetupWork.CONFIRM -> R.string.wf_setup_busy_confirm
     SetupWork.CHECK -> R.string.wf_setup_busy_check
 }
 
@@ -309,6 +320,11 @@ private val SetupIssue.label: Int get() = when (this) {
     SetupIssue.ACCESS -> R.string.wf_setup_access
     SetupIssue.BROWSER -> R.string.wf_setup_browser
     SetupIssue.INTERRUPTED -> R.string.wf_setup_interrupted
+    SetupIssue.LOGIN_INTERRUPTED -> R.string.wf_setup_login_interrupted
+    SetupIssue.LOCAL_INTERRUPTED -> R.string.wf_setup_local_interrupted
+    SetupIssue.INVITE_INTERRUPTED -> R.string.wf_setup_invite_interrupted
+    SetupIssue.CLAIM_INTERRUPTED -> R.string.wf_setup_claim_interrupted
+    SetupIssue.CLAIM_EXPIRED -> R.string.wf_setup_claim_expired
     SetupIssue.UNCERTAIN -> R.string.wf_setup_uncertain
     SetupIssue.REVOKE_UNKNOWN -> R.string.wf_setup_revoke_unknown
     SetupIssue.AUTHORITY -> R.string.wf_setup_authority

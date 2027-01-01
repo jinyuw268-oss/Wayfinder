@@ -5,10 +5,15 @@ import android.net.Network
 import android.os.Handler
 import android.os.Looper
 
-/** The opaque system handle is kept only for this foreground listener.
- * No network details, probes, preferences or identifiers leave this class.
+/** The opaque handle lives only in memory. During browser sign-in it can span
+ * a listener restart, so the first notification can be compared with the LAN
+ * we actually verified. No network details or identifiers leave the monitor.
  */
 internal class DefaultPathChanges(private var current: Long?) {
+    // activeNetwork can momentarily be null while Android resumes the app.
+    // Only a concrete replacement or an explicit onLost invalidates the old path.
+    fun resumed(handle: Long?): Boolean = handle != null && available(handle)
+
     fun available(handle: Long): Boolean {
         if (current == handle) return false
         current = handle
@@ -26,6 +31,7 @@ internal class DefaultPathMonitor(
     private val changed: (nowAvailable: Boolean) -> Unit,
 ) {
     private var active: ConnectivityManager.NetworkCallback? = null
+    private var route: DefaultPathChanges? = null
 
     // Called only on the main thread. The main Handler also serializes callbacks
     // with Activity stop/start, including events already queued after removal.
@@ -37,7 +43,10 @@ internal class DefaultPathMonitor(
         } catch (_: RuntimeException) {
             return
         }
-        val state = DefaultPathChanges(initial)
+        val previous = route
+        val state = previous ?: DefaultPathChanges(initial)
+        route = state
+        if (previous != null && previous.resumed(initial)) changed(true)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 if (active === this && state.available(network.networkHandle)) changed(true)
@@ -54,7 +63,8 @@ internal class DefaultPathMonitor(
         }
     }
 
-    fun stop() {
+    fun stop(keepBrowserPath: Boolean = false) {
+        if (!keepBrowserPath) route = null
         val callback = active ?: return
         active = null
         try {

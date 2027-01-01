@@ -67,6 +67,7 @@ internal class TrustedSetupFlow(
     private var login: SetupLogin? = null
     private var accepted: URI? = null
     private var external = false
+    val awaitingBrowser: Boolean get() = attempt != null && (external || accepted != null)
     @Volatile private var active = false
 
     fun begin(address: SetupLocator, credentials: SetupOwner) {
@@ -107,7 +108,12 @@ internal class TrustedSetupFlow(
     }
 
     private fun interruption(otherwise: SetupIssue = SetupIssue.INTERRUPTED): SetupIssue = when ((step as? SetupStep.Waiting)?.work) {
-        SetupWork.BIND, SetupWork.CHECK, SetupWork.THAW, SetupWork.APPLY -> SetupIssue.UNCERTAIN
+        SetupWork.REDEEM -> SetupIssue.LOGIN_INTERRUPTED
+        SetupWork.RECHECK -> SetupIssue.LOCAL_INTERRUPTED
+        SetupWork.BIND -> SetupIssue.INVITE_INTERRUPTED
+        SetupWork.CLAIM -> SetupIssue.CLAIM_INTERRUPTED
+        SetupWork.CONFIRM, SetupWork.THAW, SetupWork.APPLY -> SetupIssue.UNCERTAIN
+        SetupWork.CHECK -> SetupIssue.AUTHORITY
         SetupWork.REVOKE -> SetupIssue.REVOKE_UNKNOWN
         else -> otherwise
     }
@@ -331,8 +337,10 @@ internal class TrustedSetupFlow(
     private fun finishLogin(uri: URI) {
         val issued = login ?: return
         login = null
-        work(SetupWork.BIND, { current ->
-            signSetupRequest(current.channel, issued, uri, current.access) { active && current.live() }
+        task(SetupWork.REDEEM, { current ->
+            signSetupRequest(current, issued, uri, io, { active && current.live() }) { stage ->
+                step = SetupStep.Waiting(stage)
+            }
         }) { grant ->
             step = SetupStep.Waiting(SetupWork.CHECK)
             effect = SetupEffect.Check(issued.request, grant)
@@ -358,16 +366,19 @@ internal class TrustedSetupFlow(
         if (external) fail(SetupIssue.BROWSER)
     }
 
-    private fun <T> work(kind: SetupWork, call: (SetupAttempt) -> T, done: (T) -> Unit): Job {
+    private fun <T> work(kind: SetupWork, call: (SetupAttempt) -> T, done: (T) -> Unit): Job =
+        task(kind, { session -> withContext(io) {
+            if (!session.live()) throw SetupFailure(SetupIssue.EXPIRED)
+            call(session)
+        } }, done)
+
+    private fun <T> task(kind: SetupWork, call: suspend (SetupAttempt) -> T, done: (T) -> Unit): Job {
         val session = requireNotNull(attempt)
         check(action == null)
         if (step !is SetupStep.Authorize) step = SetupStep.Waiting(kind)
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                val reply = withContext(io) {
-                    if (!session.live()) throw SetupFailure(SetupIssue.EXPIRED)
-                    call(session)
-                }
+                val reply = call(session)
                 if (attempt !== session || !valid()) return@launch
                 action = null
                 done(reply)
@@ -381,6 +392,11 @@ internal class TrustedSetupFlow(
                 when {
                     kind == SetupWork.REVOKE -> fail(SetupIssue.REVOKE_UNKNOWN)
                     kind == SetupWork.SIGN_IN && session.live() -> review(SetupIssue.ACCESS)
+                    kind == SetupWork.REDEEM && failure is SetupFailure &&
+                        failure.issue == SetupIssue.INTERRUPTED -> fail(interruption())
+                    kind == SetupWork.REDEEM && (step as? SetupStep.Waiting)?.work == SetupWork.CLAIM &&
+                        (failure is LoginFailure || failure is java.io.IOException) ->
+                        fail(SetupIssue.CLAIM_INTERRUPTED)
                     failure is SetupFailure &&
                         (failure.issue == SetupIssue.NETWORK || failure.issue == SetupIssue.EXPIRED) ->
                         fail(interruption(failure.issue))

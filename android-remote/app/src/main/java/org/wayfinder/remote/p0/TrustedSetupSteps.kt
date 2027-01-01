@@ -2,7 +2,9 @@ package org.wayfinder.remote.p0
 
 import java.net.URI
 
-internal enum class SetupWork { VERIFY, PREPARE, APPLY, THAW, PHONES, REVOKE, SIGN_IN, BIND, CHECK }
+internal enum class SetupWork {
+    VERIFY, PREPARE, APPLY, THAW, PHONES, REVOKE, SIGN_IN, REDEEM, RECHECK, BIND, CLAIM, CONFIRM, CHECK,
+}
 
 /** Renderable information only. The connection handle, login request and credentials stay with the controller. */
 internal sealed interface SetupStep {

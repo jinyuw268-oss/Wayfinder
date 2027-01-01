@@ -12,6 +12,10 @@
     <string name="wf_setup_verify_title">验证家里的旁路由</string>
     <string name="wf_setup_verify_help">请连上家庭 Wi-Fi。二维码只提供地址，寻路需要用 OpenWrt 管理密码核实设备身份。</string>
     <string name="wf_setup_password">OpenWrt 管理密码（root）</string>
+    <string name="wf_setup_show">显示</string>
+    <string name="wf_setup_hide">隐藏</string>
+    <string name="wf_setup_show_password">显示密码</string>
+    <string name="wf_setup_hide_password">隐藏密码</string>
     <string name="wf_setup_password_invalid">请输入完整密码，最多 256 字节。</string>
     <string name="wf_setup_verify">验证旁路由</string>
     <string name="wf_setup_secret_help">只在寻路应用里输入。密码留在手机上用于本次验证，寻路不会保存。</string>
@@ -84,8 +88,12 @@
     <string name="wf_setup_busy_phones">正在核实管理手机列表</string>
     <string name="wf_setup_busy_revoke">正在撤销旧手机的访问权限</string>
     <string name="wf_setup_busy_sign_in">正在检查登录服务</string>
-    <string name="wf_setup_busy_bind">正在核实这台手机的签名和权限</string>
-    <string name="wf_setup_busy_check">正在同步家庭状态</string>
+    <string name="wf_setup_busy_redeem">正在核实浏览器登录结果</string>
+    <string name="wf_setup_busy_recheck">正在检查与旁路由的连接</string>
+    <string name="wf_setup_busy_bind">正在向旁路由申请邀请</string>
+    <string name="wf_setup_busy_claim">正在通过外网验证这台手机</string>
+    <string name="wf_setup_busy_confirm">正在确认绑定</string>
+    <string name="wf_setup_busy_check">正在核实本机权限</string>
     <string name="wf_setup_work_help">请保持寻路在前台并连接家庭 Wi-Fi。</string>
     <string name="wf_setup_uncertain_exit">离开会停止本机等待。已提交的操作可能已生效，下次请先核实结果。</string>
     <string name="wf_setup_exit">退出本次接入</string>
@@ -103,6 +111,11 @@
     <string name="wf_setup_access">未能完成登录。请检查外网连接、管理地址和获准使用的 Cloudflare 身份。</string>
     <string name="wf_setup_browser">无法打开系统浏览器。请启用浏览器后重试。</string>
     <string name="wf_setup_interrupted">连接环境已变化。请回到家里的 Wi-Fi 后再验证。</string>
+    <string name="wf_setup_login_interrupted">核实浏览器登录时连接中断，尚未提交绑定。请保持连接家庭 Wi-Fi，重新验证旁路由。</string>
+    <string name="wf_setup_local_interrupted">登录已完成，但未能再次核实旁路由，尚未提交绑定。请在家庭 Wi-Fi 下重新验证，无需重新扫码。</string>
+    <string name="wf_setup_invite_interrupted">未能取得旁路由的邀请，尚未提交绑定。请在家庭 Wi-Fi 下重新验证旁路由。</string>
+    <string name="wf_setup_claim_interrupted">未能通过外网完成手机验证，尚未提交最终批准。请检查外网连接和旁路由的远程管理服务。</string>
+    <string name="wf_setup_claim_expired">手机验证已过期，尚未提交最终批准。请重新验证旁路由，无需重新扫码。</string>
     <string name="wf_setup_uncertain">操作可能已生效。请重新验证旁路由，先核实当前状态，避免重复提交。</string>
     <string name="wf_setup_revoke_unknown">未能确认旧手机已断开。请重新打开已绑定手机列表，核实后再继续。</string>
     <string name="wf_setup_authority">未能核实本机当前权限。请重新登录核实，不会自动重复批准。</string>

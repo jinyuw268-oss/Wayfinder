@@ -1772,7 +1772,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         background=true
         foregroundVisible = false
-        defaultPath.stop()
+        defaultPath.stop(keepBrowserPath = setup.awaitingBrowser)
         // A pairing import returns to its own sheet instead.
         Runtime.recheckOnReturn = productAuthority != null && !productPairSheet && setup.step == null
         setup.stopped(isChangingConfigurations, productLocked ||
