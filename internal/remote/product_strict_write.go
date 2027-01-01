@@ -37,6 +37,13 @@ type productWriteResult struct {
 	Result *productwrite.Result `json:"result,omitempty"`
 }
 
+// AllowsCommand also rejects malformed commands and a stopped writer. After
+// a refusal, record only forbidden actions and well-formed scope failures.
+func strictWriteScopeRefusal(ctx, lifetime context.Context, command productwrite.Command, live func() bool) bool {
+	forbidden := command.Step == "strict.release" || command.Step == "proxy.forward"
+	return (forbidden || command.Valid()) && live() && ctx.Err() == nil && lifetime.Err() == nil
+}
+
 // The Access assertion is obtained only from the already-verified ingress
 // header. It never occurs in an app frame or response. One connection carries
 // exactly one command and its returned challenge; nothing is auto-retried.
@@ -49,13 +56,16 @@ func (s *Server) productStrictWrite(ctx context.Context, wire *tls.Conn, ready R
 		return
 	}
 	var call productWriteBegin
-	if readFrame(wire, &call) != nil || !live() || !s.accessBefore(possessionUntil) ||
-		!ident.MatchString(call.ID) || !core.AllowsCommand(permit, call.Command) {
+	if readFrame(wire, &call) != nil || !live() || !s.accessBefore(possessionUntil) || !ident.MatchString(call.ID) {
 		return
 	}
 	// The optional owner catalogue is a second, device-specific ceiling.
 	// A direct protocol offer must not bypass a removed preview grant.
-	if s.read.preview != nil && !(readSession{s.read, permit}).previewAllowed(call.Command.Target) {
+	if !core.AllowsCommand(permit, call.Command) ||
+		s.read.preview != nil && !(readSession{s.read, permit}).previewAllowed(call.Command.Target) {
+		if strictWriteScopeRefusal(ctx, core.Lifetime(), call.Command, live) && s.accessBefore(possessionUntil) {
+			s.read.store.RecordWriteDenial(permit)
+		}
 		return
 	}
 	out := productWriteResult{ID: call.ID, Status: "unavailable"}

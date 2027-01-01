@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"reflect"
 	"time"
 
@@ -37,7 +38,7 @@ func (s *Server) EnableIsolatedReadEvents(explicit bool) error {
 	return nil
 }
 
-func (p readSession) events(ctx context.Context, wire *tls.Conn, ready Ready, live func() bool) {
+func (p readSession) events(ctx context.Context, wire *tls.Conn, ready Ready, live func() bool, waitClose func(context.Context)) {
 	ready.ProtocolMinor = 1
 	ready.Capabilities = append(p.lab.source.Capabilities(), EventsAction)
 	if !live() || writeFrame(wire, ready) != nil {
@@ -49,6 +50,28 @@ func (p readSession) events(ctx context.Context, wire *tls.Conn, ready Ready, li
 		!p.lab.store.Allows(p.permit, "snapshot.get", req.TargetID) {
 		return
 	}
+	// The subscription is the only client frame. Replace the request deadline
+	// with the stream lifetime so an idle peer can receive the full window.
+	if wire.SetReadDeadline(time.Time{}) != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var extra [1]byte
+		// Both TLS close_notify and a normal WebSocket close report EOF. Only
+		// after the TLS reader has finished can we wait for the outer close.
+		if n, err := wire.Read(extra[:]); n == 0 && err == io.EOF && ctx.Err() == nil {
+			waitClose(ctx)
+		}
+		cancel()
+	}()
+	defer func() {
+		cancel()
+		_ = wire.SetDeadline(time.Now())
+		<-done
+	}()
 	updates, coalesced, stop, err := p.lab.source.SettingsChanges(ctx, req.Topic, req.TargetID)
 	if err != nil {
 		return

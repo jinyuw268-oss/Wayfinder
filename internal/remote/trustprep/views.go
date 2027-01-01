@@ -56,6 +56,17 @@ func (s *Store) recordDenied(op, id, reason string) {
 	s.denials = append(s.denials, Denial{s.now().UTC(), op, ref, reason})
 }
 
+// RecordWriteDenial covers authenticated requests refused before the write
+// engine. Only the current permit supplies identity. No frame data is retained.
+func (s *Store) RecordWriteDenial(p Permit) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now().UTC()
+	if s.active(now) && samePermit(s, p, s.data.Devices[p.id], now) {
+		s.recordDenied("request", p.id, "insufficient-scope")
+	}
+}
+
 func (a *Admin) Devices(ctx context.Context) ([]DeviceView, error) {
 	if !a.confirmed(ctx, "device-list") {
 		return nil, ErrDenied

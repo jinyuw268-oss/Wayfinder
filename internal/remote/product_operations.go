@@ -142,8 +142,10 @@ func (m *isolatedMaintenance) chainScope(p trustprep.Permit, kind changeplan.Kin
 	if !ok {
 		return false
 	}
+	// Related exits are internal probes. The engine records a refusal of
+	// the actual chain operation, not each exit or repeated lease check.
 	for _, r := range reader.ProductChainReadScope(id) {
-		if !m.local.Allows(p, trustprep.ReadSnapshot, r) {
+		if !m.local.CanReadSnapshot(p, r) {
 			return false
 		}
 	}

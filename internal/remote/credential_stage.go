@@ -102,8 +102,14 @@ func (m *isolatedMaintenance) stageCredential(ctx context.Context, wire *tls.Con
 		return c.Err() == nil && live() && (m.product == nil || m.product.permits(p.DeviceID(), changeplan.ReplaceApprovedExit, target)) && m.local.AllowsLabMaintenance(p, string(changeplan.ReplaceApprovedExit), target)
 	}
 	generation, _, current := m.local.LabMaintenanceLease(p)
-	if current && changeplan.CredentialV11CounterFits(generation) && permit(ctx, req.TargetID) &&
-		(m.product == nil || m.engine != nil && m.engine.ReconcileProductCredentials(ctx) == nil) {
+	var allowed bool
+	if current && changeplan.CredentialV11CounterFits(generation) {
+		allowed = permit(ctx, req.TargetID)
+		if !allowed && m.product != nil && ctx.Err() == nil && live() {
+			m.local.RecordWriteDenial(p)
+		}
+	}
+	if allowed && (m.product == nil || m.engine != nil && m.engine.ReconcileProductCredentials(ctx) == nil) {
 		candidate, err := m.stage.StageCredential(ctx, req.TargetID, req.ReplaceOnly, permit)
 		if err == nil && live() && changeplan.CredentialV11CounterFits(candidate.Revision) {
 			if m.product != nil {

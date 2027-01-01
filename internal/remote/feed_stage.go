@@ -144,13 +144,35 @@ func (m *isolatedMaintenance) stageFeed(ctx context.Context, wire *tls.Conn, rea
 		}
 		ctx = withProductActor(ctx, actor)
 	}
-	permit := func(c context.Context, target string) bool {
-		if secret != nil && (!m.product.permits(p.DeviceID(), "subscription.replaceSecret", target) || !m.local.AllowsLabMaintenance(p, "subscription.replaceSecret", target)) {
+	check := func(c context.Context, target string, requested bool) bool {
+		if c.Err() != nil || !live() {
 			return false
 		}
-		return c.Err() == nil && live() && (m.product == nil || m.product.permits(p.DeviceID(), changeplan.RefreshApprovedFeed, target) && m.local.Allows(p, trustprep.ReadSnapshot, target)) && m.local.AllowsLabMaintenance(p, string(changeplan.RefreshApprovedFeed), target)
+		replace := secret == nil || m.product.permits(p.DeviceID(), "subscription.replaceSecret", target) &&
+			m.local.AllowsLabMaintenance(p, "subscription.replaceSecret", target)
+		approved := replace && (m.product == nil || m.product.permits(p.DeviceID(), changeplan.RefreshApprovedFeed, target))
+		if approved && m.product != nil {
+			if requested {
+				if !m.local.Allows(p, trustprep.ReadSnapshot, target) {
+					return false // The explicit read check recorded this refusal.
+				}
+			} else if !m.local.CanReadSnapshot(p, target) {
+				return false
+			}
+		}
+		if approved && m.local.AllowsLabMaintenance(p, string(changeplan.RefreshApprovedFeed), target) {
+			return true
+		}
+		if requested && m.product != nil && c.Err() == nil && live() {
+			m.local.RecordWriteDenial(p)
+		}
+		return false
 	}
-	if permit(ctx, req.TargetID) {
+	// Backend rechecks are not additional client requests.
+	permit := func(c context.Context, target string) bool {
+		return check(c, target, false)
+	}
+	if check(ctx, req.TargetID, true) {
 		var candidate changeplan.FeedRefreshCandidate
 		var err error
 		if secret == nil {

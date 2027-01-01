@@ -82,8 +82,8 @@ func (p readSession) previewAllowed(target string) bool {
 
 func (p readSession) previewAdvertised() bool {
 	if p.lab.preview != nil {
-		for target := range p.lab.preview.grants[p.permit.DeviceID()] {
-			if p.previewAllowed(target) {
+		for target, granted := range p.lab.preview.grants[p.permit.DeviceID()] {
+			if granted && p.current() && p.lab.store.CanReadSnapshot(p.permit, target) {
 				return true
 			}
 		}

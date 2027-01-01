@@ -251,6 +251,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return false
 	}
 	if !allowed() {
+		// Record only the initial, proved write request, never a lease poll.
+		if s.product && (useProductWrite || useMaintenance) &&
+			ctx.Err() == nil && maintenanceLifetime.Err() == nil && s.accessBefore(p.Expiry) {
+			scoped.RecordWriteDenial(local)
+		}
 		return
 	}
 	leaseCheck.Store(&allowed)
@@ -287,7 +292,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if useEvents {
-		reader.events(ctx, inner, Ready{Version, 1, s.RouterID, ch.SessionID, timeField(authUntil), nil}, allowed)
+		reader.events(ctx, inner, Ready{Version, 1, s.RouterID, ch.SessionID, timeField(authUntil), nil}, allowed,
+			func(ctx context.Context) { _, _, _ = ws.Reader(ctx) })
 		return
 	}
 	if protocol == ProductDeviceSubprotocol {
