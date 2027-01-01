@@ -12,8 +12,10 @@
     <string name="wf_settings_about">关于寻路</string>
     <string name="wf_settings_session">锁定与退出</string>
     <string name="wf_settings_sign_out_hint">退出前请先核对未结束的操作。锁定或退出登录保留本机绑定，撤销授权后需重新配对。</string>
-    <string name="wf_settings_refresh_reason">尚未取得可用的授权清单。请先核对本机授权。</string>
-    <string name="wf_settings_refresh_locked">请先完成登录并连接到家庭路由器。</string>
+    <string name="wf_settings_refresh_reason">暂时无法读取最新的手机列表，请检查连接后刷新。</string>
+    <string name="wf_settings_refresh_locked">当前连接无法查看手机列表。</string>
+    <string name="wf_settings_updating">正在更新手机列表…</string>
+    <string name="wf_settings_refresh_phones">刷新手机列表</string>
     <string name="wf_settings_replacement">换机与挂失</string>
     <string name="wf_settings_old_available">旧机可用时，在新机申请换机，用已获准的旧机当面核对完整指纹、操作编号和核对码。成功后旧机失去授权。</string>
     <string name="wf_settings_old_missing">旧机丢失时，请有挂失权限的备用管理员先撤销旧机。签发邀请还需单独授权，新机通过邀请只能查看。</string>

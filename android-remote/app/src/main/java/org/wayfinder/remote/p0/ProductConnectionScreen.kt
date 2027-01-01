@@ -13,25 +13,49 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import org.wayfinder.remote.p0.ui.v1.WfAction
+import org.wayfinder.remote.p0.ui.v1.WfContentCard
 import org.wayfinder.remote.p0.ui.v1.WfFieldValue
+import org.wayfinder.remote.p0.ui.v1.WfFullColumn
+import org.wayfinder.remote.p0.ui.v1.WfHero
 import org.wayfinder.remote.p0.ui.v1.WfReviewSheet
 import org.wayfinder.remote.p0.ui.v1.WfSectionTitle
+import org.wayfinder.remote.p0.ui.v1.WfV1Appearance
+import org.wayfinder.remote.p0.ui.v1.WfV1ReviewBoundary
+import org.wayfinder.remote.p0.ui.v1.WfV1Theme
 import org.wayfinder.remote.p0.ui.v1.flow.WfV1PairSheet
 import org.wayfinder.remote.p0.ui.v1.rememberWfReviewTrigger
 import org.wayfinder.remote.p0.ui.v1.wfIsolated
 
 @Composable
+internal fun RevokedConnection(
+    view: ConnectionDisplay, events: ConnectionEvents, appearance: WfV1Appearance, status: String,
+) {
+    WfV1Theme(appearance) {
+        WfV1ReviewBoundary(allowed = false)
+        WfFullColumn {
+            WfHero(R.string.wf_v1_brand, R.string.wf_v1_manage, compass = true)
+            WfContentCard {
+                WfSectionTitle(R.string.wf_v1f_revoked)
+                Text(stringResource(R.string.wf_host_repair_revoked))
+                // Only this local failure may survive the revoked workspace.
+                val failed = stringResource(R.string.wf_host_unbound_key_failed)
+                if (status == failed) Text(failed, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                UnbindPhone(view, events)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ProductConnectionScreen(view: ConnectionDisplay, events: ConnectionEvents, tools: @Composable () -> Unit) {
     val rules = view.rules
+    if (rules.needsUnbind) return
     WfSectionTitle(R.string.wf_host_connection)
-    if (rules.needsUnbind) {
-        Text(stringResource(R.string.wf_host_repair_revoked))
-        UnbindPhone(view, events)
-        return
-    }
     if (rules.editable) {
         Text(stringResource(R.string.wf_host_connection_trust))
         Text(stringResource(if (view.recoverySetup) R.string.wf_host_login_recover

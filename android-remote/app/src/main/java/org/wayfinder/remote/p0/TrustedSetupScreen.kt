@@ -284,7 +284,7 @@ private fun PhoneInfo(phone: SetupPhone) {
         SetupRole.MAINTAINER -> R.string.wf_setup_maintainer
         SetupRole.ADMINISTRATOR -> R.string.wf_setup_admin
     })
-    Text(wfIsolated(phone.alias), style = MaterialTheme.typography.titleMedium)
+    Text(registeredPhoneLabel(phone.id, phone.alias), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.wf_setup_registered, role, wfTime(phone.registeredAt)))
     Text(stringResource(R.string.wf_setup_summary, wfIsolated(phone.id.take(12))))
 }

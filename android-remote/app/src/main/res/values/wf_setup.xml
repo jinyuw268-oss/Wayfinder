@@ -50,7 +50,7 @@
     <string name="wf_setup_home">首页状态</string>
     <string name="wf_setup_catalog">获准的对象目录</string>
     <string name="wf_setup_device">本机</string>
-    <string name="wf_setup_phone_name">管理手机</string>
+    <string name="wf_setup_phone_name">手机</string>
     <string name="wf_setup_remote">已核实的管理地址</string>
     <string name="wf_setup_bind_help">确认后，请在系统浏览器验证身份。回到寻路后自动完成绑定并核实权限。旁路由重启后会自动恢复远程管理。修改管理员密码后，需在家重新验证并确认恢复。</string>
     <string name="wf_setup_read_only">仅查看</string>
@@ -58,9 +58,9 @@
     <string name="wf_setup_maintenance_help">可维护的范围由旁路由限定，重要操作仍需在手机上验证身份。</string>
     <string name="wf_setup_unavailable_lock">当前手机不支持安全操作确认，仅可查看。</string>
     <string name="wf_setup_phones">旧手机丢失？管理已绑定手机</string>
-    <string name="wf_setup_list">已绑定的管理手机</string>
-    <string name="wf_setup_list_help">只影响插件管理权限，终端分流和代理配置保持不变。</string>
-    <string name="wf_setup_empty">没有已登记的管理手机。</string>
+    <string name="wf_setup_list">已绑定的手机</string>
+    <string name="wf_setup_list_help">只影响手机访问插件的权限，终端分流和代理配置保持不变。</string>
+    <string name="wf_setup_empty">没有已绑定的手机。</string>
     <string name="wf_setup_viewer">查看者</string>
     <string name="wf_setup_maintainer">维护者</string>
     <string name="wf_setup_admin">授权管理员</string>
@@ -68,8 +68,8 @@
     <string name="wf_setup_registered">%1$s · %2$s 登记</string>
     <string name="wf_setup_summary">设备标识 %1$s</string>
     <string name="wf_setup_revoke">撤销这台手机</string>
-    <string name="wf_setup_lost">撤销这台手机的管理权限？</string>
-    <string name="wf_setup_lost_help">该手机会立即断开，无法再管理插件。无需旧机在线。请确认设备名称和登记时间，撤销后需重新绑定。</string>
+    <string name="wf_setup_lost">撤销这台手机的访问权限？</string>
+    <string name="wf_setup_lost_help">该手机会立即断开，无法再访问插件。无需旧机在线。请确认设备名称和登记时间，撤销后需重新绑定。</string>
     <string name="wf_setup_revoke_now">确认撤销并断开</string>
     <string name="wf_setup_revoked">旧手机已撤销。</string>
     <string name="wf_setup_frozen">远程管理已冻结</string>
@@ -85,7 +85,7 @@
     <string name="wf_setup_busy_prepare">旁路由正在准备 Cloudflare 授权</string>
     <string name="wf_setup_busy_apply">正在配置免费连接并核实可用性</string>
     <string name="wf_setup_busy_thaw">正在恢复远程管理</string>
-    <string name="wf_setup_busy_phones">正在核实管理手机列表</string>
+    <string name="wf_setup_busy_phones">正在核实已绑定的手机列表</string>
     <string name="wf_setup_busy_revoke">正在撤销旧手机的访问权限</string>
     <string name="wf_setup_busy_sign_in">正在检查登录服务</string>
     <string name="wf_setup_busy_redeem">正在核实浏览器登录结果</string>

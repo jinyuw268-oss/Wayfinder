@@ -50,7 +50,12 @@ internal fun WayfinderScreen(screen: ProductScreen, scan: LiveQrRequest? = null)
                     }
                 }
                 CompositionLocalProvider(LocalWfV1MotionPreference provides motion) {
-                    if (scan != null) LiveQrScanScreen(scan, screen.appearance) else screen.Workspace()
+                    when {
+                        screen.connection.rules.showRevokedCleanup(screen.state.access, screen.locked) ->
+                            RevokedConnection(screen.connection, screen.controls, screen.appearance, screen.status)
+                        scan != null -> LiveQrScanScreen(scan, screen.appearance)
+                        else -> screen.Workspace()
+                    }
                 }
             }
         }

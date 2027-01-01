@@ -10,6 +10,8 @@ import android.os.Looper
  * we actually verified. No network details or identifiers leave the monitor.
  */
 internal class DefaultPathChanges(private var current: Long?) {
+    val connected get() = current != null
+
     // activeNetwork can momentarily be null while Android resumes the app.
     // Only a concrete replacement or an explicit onLost invalidates the old path.
     fun resumed(handle: Long?): Boolean = handle != null && available(handle)
@@ -32,6 +34,10 @@ internal class DefaultPathMonitor(
 ) {
     private var active: ConnectivityManager.NetworkCallback? = null
     private var route: DefaultPathChanges? = null
+
+    // An unsupported monitor cannot report a later onAvailable. In that case
+    // let the authenticated transport decide, as for a manual refresh.
+    val canAttemptRead get() = active == null || route?.connected == true
 
     // Called only on the main thread. The main Handler also serializes callbacks
     // with Activity stop/start, including events already queued after removal.

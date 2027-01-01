@@ -24,6 +24,18 @@ import org.wayfinder.remote.p0.ui.v1.wfReviewDismiss
 import org.wayfinder.remote.p0.ui.v1.wfSettingsRoleLabel
 import org.wayfinder.remote.p0.ui.v1.wfWholeNumber
 
+/** Old clients used a role-like default even for viewers. Keep the real alias and
+ * identity untouched, and only relabel an exact default for this fingerprint. */
+internal fun phoneDisplayAlias(id: String, alias: String, oldName: String, name: String): String {
+    val suffix = " · " + id.take(6)
+    return if (fullDeviceId.matches(id) && alias == oldName + suffix) name + suffix else alias
+}
+
+@Composable
+internal fun registeredPhoneLabel(id: String, alias: String) = wfIsolated(phoneDisplayAlias(
+    id, alias, stringResource(R.string.wf_phone_legacy_name), stringResource(R.string.wf_setup_phone_name),
+))
+
 /** A matching label or an equal replacement page cannot renew this decision. */
 internal class PhoneReview(
     private val source: P2ReadSnapshot, private val actor: String, private val phone: ProductPhone,
@@ -76,7 +88,7 @@ internal fun ProductPhoneControls(
     for ((index, phone) in devices.withIndex()) key(phone.id) {
         HorizontalDivider()
         Text(stringResource(if (phone.self) R.string.wf_phone_self else R.string.wf_phone_other,
-            wfWholeNumber(index + 1), wfIsolated(phone.alias)))
+            wfWholeNumber(index + 1), registeredPhoneLabel(phone.id, phone.alias)))
         if (fullDeviceId.matches(phone.id)) {
             WfPhoneFingerprint(R.string.wf_phone_fingerprint, phone.id)
             if (ownId != null && phone.revocableBy(packet, ownId)) {
@@ -105,11 +117,12 @@ internal fun ProductPhoneControls(
         WfAction(R.string.wf_v1f_cancel, primary = false, onClick = wfReviewDismiss(close))
     }) {
         WfPrivateSurface(until = null, dismiss = close) { live, _ ->
-            WfFieldValue(R.string.wf_phone_target, wfIsolated(phone.alias))
+            val label = registeredPhoneLabel(phone.id, phone.alias)
+            WfFieldValue(R.string.wf_phone_target, label)
             WfPhoneFingerprint(R.string.wf_phone_fingerprint, phone.id)
             Text(stringResource(if (phone.self) R.string.wf_phone_self_impact else R.string.wf_phone_lost_impact))
             Text(stringResource(R.string.wf_phone_impact))
-            WfAction(stringResource(R.string.wf_phone_confirm, wfIsolated(phone.alias)), danger = true) {
+            WfAction(stringResource(R.string.wf_phone_confirm, label), danger = true) {
                 if (live() && selected === pending) {
                     val target = pending.take(current, actor, waiting)
                     selected = null

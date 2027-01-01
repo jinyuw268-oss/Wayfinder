@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
     private var productCaptureIssue by mutableStateOf<ProductCaptureIssue?>(null)
     private var productImpactSheet by reads.strict.productImpactSheet
     private var operationPrompt:CancellationSignal?=null
+    private var maintenancePrompt: CancellationSignal? = null
     private var productInvite by reads.invite
     private var inviteApproval by mutableStateOf<InviteApproval?>(null)
     private var inviteSignal: CancellationSignal? = null
@@ -181,6 +182,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val foregroundEpoch = AtomicLong()
+    private val foregroundRead = ProductForegroundRead()
+    private val savedOwner = Any()
     private val defaultPath by lazy {
         DefaultPathMonitor(getSystemService(ConnectivityManager::class.java),::changedDefaultPath)
     }
@@ -292,6 +295,9 @@ class MainActivity : ComponentActivity() {
                 }
                 reads.observe(
                     this, renew = ::renewProductAuthority, replace = ::replacePages, refresh = ::refreshInBackground,
+                    restored = { session ->
+                        if (Runtime.session === session && !busy && emptyConnectionForm()) requestForegroundRead()
+                    },
                     expireLogin = { session ->
                         if (!background && Runtime.session === session && session.signInRequired)
                             withdrawWorkspace(LoginFailure(FailureLabel.LOGIN_REJECTED, FailureKind.ACCESS_REJECTED))
@@ -317,17 +323,12 @@ class MainActivity : ComponentActivity() {
                         closeProductPairSheet()
                         if (!background && !busy) status = getString(R.string.wf_workspace_pair_expired)
                     },
-                    restore = {
-                        if (!background && setup.step == null && !productPairSheet &&
-                            reopenSaved(persistedBinding, Runtime.session != null, Runtime.pending != null,
-                                needsUnbind || connectionPrefs.getBoolean("signedOut", false), productLocked, Runtime.reopened)) {
-                            Runtime.reopened = true
-                            restoreBinding()
-                        }
-                    },
                 )
-                androidx.compose.runtime.snapshotFlow { busy }.collect { waiting ->
-                    if (!waiting && !background) refreshDevicePresentation()
+                androidx.compose.runtime.snapshotFlow { busy || watching }.collect { waiting ->
+                    if (!waiting && !background) {
+                        refreshDevicePresentation()
+                        resumeForegroundRead()
+                    }
                 }
             }
         }
@@ -359,7 +360,7 @@ class MainActivity : ComponentActivity() {
                 ProductWorkspaceIntent.Synchronize -> synchronizeProductHome()
                 ProductWorkspaceIntent.Retry -> when {
                     productLocked -> unlockProduct()
-                    loggedIn && state.entry != ProductEntry.NEEDS_SIGN_IN -> recheckProductAuthority()
+                    loggedIn && state.entry != ProductEntry.NEEDS_SIGN_IN -> recheckProductAuthority(loadHome = true)
                     refusal == FailureKind.FROZEN && !frozenLoginOwnsConnection -> openLogin()
                     !loggedIn && persistedBinding -> restoreBinding()
                     else -> openLogin()
@@ -538,7 +539,10 @@ class MainActivity : ComponentActivity() {
                     panel=P0StatusPanel(P0ReadPhase.RECHECK)
                     productInvite = inviteAfterRevocation(done == true, actor, phone, session.recoveryPresentationIdentity,
                         proof.grants, packet, SystemClock.elapsedRealtime())
-                    if (productInvite != null) verifyPhonesAfterChange(session, epoch, foreground, null)
+                    if (refreshAfterRevocation(done, phone.self)) {
+                        if (productInvite != null) verifyPhonesAfterChange(session, epoch, foreground, null)
+                        else requestForegroundRead()
+                    }
                     status=if (productInvite != null) getString(R.string.wf_host_revoke_lost_verify)
                         else if (done==true) getString(R.string.wf_host_revoke_received)
                         else getString(R.string.wf_host_revoke_unknown, attempt.exceptionOrNull()?.let { failureText(it) }.orEmpty()).trim()
@@ -708,6 +712,7 @@ class MainActivity : ComponentActivity() {
             openSetupFirst = false
             productWelcome = Runtime.session == null && !persistedBinding && !needsUnbind
             status = getString(R.string.wf_host_unlock_verify_access)
+            requestForegroundRead()
         }
         if (!started) {
             cancelUnlock()
@@ -1316,6 +1321,7 @@ class MainActivity : ComponentActivity() {
         val checkPhones = verifyViewer != null || productInvite != null
         fun current() = !background && foregroundEpoch.get() == foreground &&
             Runtime.epoch.get() == epoch && Runtime.session === session
+        foregroundRead.cancel()
         busy = true
         status = getString(R.string.wf_host_verify_authority)
         Runtime.io.execute {
@@ -1487,7 +1493,7 @@ class MainActivity : ComponentActivity() {
             ConnectionIntent.GUIDE -> returnToProductGuide()
             ConnectionIntent.LOGIN -> openLogin()
             ConnectionIntent.LOCK -> lockProduct()
-            ConnectionIntent.VERIFY -> recheckProductAuthority()
+            ConnectionIntent.VERIFY -> recheckProductAuthority(loadHome = true)
             ConnectionIntent.RENEW -> renew()
             ConnectionIntent.COPY_PUBLIC -> copyPublic()
             ConnectionIntent.SIGN_OUT -> signOut()
@@ -1590,7 +1596,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 setup.send(shown, event)
                 if (setup.step == null) {
-                    if (loggedIn) recheckProductAuthority()
+                    if (loggedIn) recheckProductAuthority(loadHome = true)
                     else if (!persistedBinding) {
                         productWelcome = true
                         openSetupFirst = false
@@ -1721,6 +1727,49 @@ class MainActivity : ComponentActivity() {
         process(intent)
     }
 
+    private fun emptyConnectionForm() = domain.isEmpty() && issuer.isEmpty() && router.isEmpty() &&
+        pin.isEmpty() && client.isEmpty()
+
+    /** A new proof must belong to this foreground and this login. Never take over a setup or approval. */
+    private fun foregroundReadOwner(attachRestored: Boolean = false): ProductIdentityScope? {
+        if (background || isDestroyed || isFinishing || productLocked || needsUnbind ||
+            !defaultPath.canAttemptRead || refusal != null || productAuthority != null || Runtime.pending != null ||
+            setup.step != null || productPairSheet || openSetupFirst || recoveryFlow.role != RecoveryRole.NONE ||
+            operationPrompt != null || maintenancePrompt != null || currentImportedDeadline() != null) return null
+        val session = Runtime.session
+        if (session == null) {
+            if (!reopenSaved(persistedBinding, false, false, connectionPrefs.getBoolean("signedOut", false),
+                    productLocked, Runtime.reopened)) return null
+        } else {
+            if (session.signInRequired || session.awaitingApprovalUntil != null) return null
+            // A rotation can destroy the Activity that started the single-use token refresh.
+            // Rejoin its result, never rotate again or overwrite a form the user has started.
+            if (attachRestored && !busy && persistedBinding && emptyConnectionForm() &&
+                session.restoredFor(Runtime.epoch.get()) && !connectionPrefs.getBoolean("signedOut", false)) {
+                showBinding(session.binding, session.clientId)
+                syncLogin()
+            }
+            if (runCatching { input() }.getOrNull() != session.binding || client.trim() != session.clientId) return null
+        }
+        return ProductIdentityScope(session?.recoveryPresentationIdentity ?: savedOwner, reads.presentationKey,
+            Runtime.epoch.get(), foregroundEpoch.get())
+    }
+
+    private fun requestForegroundRead() {
+        val owner = foregroundReadOwner(attachRestored = true) ?: return
+        foregroundRead.request(owner)
+        // Let activity results and the current completion release the worker first.
+        window.decorView.post { resumeForegroundRead() }
+    }
+
+    private fun resumeForegroundRead() {
+        if (!foregroundRead.pending || !foregroundRead.take(foregroundReadOwner(), busy || watching)) return
+        if (Runtime.session == null) {
+            Runtime.reopened = true
+            restoreBinding()
+        } else recheckProductAuthority(loadHome = true)
+    }
+
     override fun onStart() {
         super.onStart()
         background=false
@@ -1731,15 +1780,10 @@ class MainActivity : ComponentActivity() {
         defaultPath.start()
         Runtime.session?.takeIf { !productLocked && !it.signInRequired && it.token.refresh != null }
             ?.let { refreshInBackground(it, it.token) }
-        if (setup.step != null) {
-            Runtime.recheckOnReturn = false
-        } else if (Runtime.session?.awaitingApprovalUntil?.isAfter(Instant.now()) == true) {
-            recheckProductAuthority()
-        } else if (Runtime.recheckOnReturn) {
-            // Posted so that a result from another screen is handled first.
-            window.decorView.post { recheckProductAuthority() }
+        if (setup.step == null) {
+            if (Runtime.session?.awaitingApprovalUntil?.isAfter(Instant.now()) == true) recheckProductAuthority()
+            else requestForegroundRead()
         }
-        Runtime.recheckOnReturn = false
     }
     private fun pairingOwner(): Any? = Runtime.session?.recoveryPresentationIdentity
 
@@ -1775,8 +1819,6 @@ class MainActivity : ComponentActivity() {
         foregroundVisible = false
         if (!isChangingConfigurations && qrScan.request != null) closeProductPairSheet()
         defaultPath.stop(keepBrowserPath = setup.awaitingBrowser)
-        // A pairing import returns to its own sheet instead.
-        Runtime.recheckOnReturn = productAuthority != null && !productPairSheet && setup.step == null
         setup.stopped(isChangingConfigurations, productLocked ||
             getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true)
         restrictPairingToBrowser()
@@ -1791,6 +1833,7 @@ class MainActivity : ComponentActivity() {
         setup.changedNetwork()
         if (Runtime.session == null) {
             Runtime.pairing.clear()
+            if (nowAvailable) requestForegroundRead()
             return
         }
         interruptRemotePresentation()
@@ -1799,9 +1842,11 @@ class MainActivity : ComponentActivity() {
             !nowAvailable -> getString(R.string.wf_host_offline)
             else -> getString(R.string.wf_host_network_changed)
         }
+        if (nowAvailable) requestForegroundRead()
     }
 
     private fun interruptRemotePresentation(leavingForBrowser: Boolean = false) {
+        foregroundRead.cancel()
         foregroundEpoch.incrementAndGet()
         forgetProductAuthority()
         cancelOperationPrompt()
@@ -1945,8 +1990,9 @@ class MainActivity : ComponentActivity() {
                     panel=P0StatusPanel.ready()
                     status=getString(R.string.wf_host_logged_in)
                     if (keep && persistedBinding && !setupForRecovery &&
-                        !background && !productLocked && currentImportedDeadline() == null) window.decorView.post {
-                        if (Runtime.session === session && setup.step == null) recheckProductAuthority(loadHome = true)
+                        !background && !productLocked && currentImportedDeadline() == null && Runtime.session === session) {
+                        openSetupFirst = false
+                        requestForegroundRead()
                     }
                 }
             } catch (failure: Exception) {
@@ -2109,7 +2155,8 @@ class MainActivity : ComponentActivity() {
                 if (!storage.saved) return@execute
                 saved=profile
                 val renewed=Runtime.oauth.refreshSaved(profile)
-                val session=ProductSession(profile.binding,renewed,profile.metadata,profile.client,storage,mayKeepLogin=true)
+                val session=ProductSession(profile.binding,renewed,profile.metadata,profile.client,storage,
+                    mayKeepLogin=true, restoredAt=e)
                 synchronized(Runtime) {
                     if(Runtime.epoch.get()!=e || !storage.saved)return@execute
                     Runtime.session=session
@@ -2124,8 +2171,9 @@ class MainActivity : ComponentActivity() {
                     panel=P0StatusPanel.ready()
                     status=getString(R.string.wf_host_local_identity_checked)
                     // Go on to the device check, which opens the home page for an approved phone.
-                    window.decorView.post {
-                        if (Runtime.session === session && setup.step == null) recheckProductAuthority(loadHome = true)
+                    if (Runtime.session === session) {
+                        openSetupFirst = false
+                        requestForegroundRead()
                     }
                 }
             }catch(failure:LoginFailure){
@@ -2611,11 +2659,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun cancelOperationPrompt(){
-        val active=operationPrompt ?: return
-        operationPrompt=null
-        active.cancel()
-        busy=false
+    private fun cancelOperationPrompt() {
+        // Revocation, invitation and strict writes have an outstanding worker.
+        // Only its own completion can release busy, or it could release a newer read.
+        operationPrompt?.let {
+            operationPrompt = null
+            it.cancel()
+        }
+        // A maintenance preview asks for consent before it starts any worker.
+        maintenancePrompt?.let {
+            maintenancePrompt = null
+            it.cancel()
+            busy = false
+        }
     }
 
     private fun validProductRequest(req:P3Request):Boolean {
@@ -2678,11 +2734,11 @@ class MainActivity : ComponentActivity() {
         val e=Runtime.epoch.get()
         val f=foregroundEpoch.get()
         val signal=CancellationSignal()
-        operationPrompt=signal
+        maintenancePrompt=signal
         busy=true
         if(!LocalDeviceConfirmation.prompt(this,plan::signInput,signal){approved->
-            if(operationPrompt!==signal)return@prompt
-            operationPrompt=null
+            if(maintenancePrompt!==signal)return@prompt
+            maintenancePrompt=null
             busy=false
             if(!approved || background || Runtime.session!==active || Runtime.epoch.get()!=e ||
                 foregroundEpoch.get()!=f || maintenanceState.plan!==plan || !Instant.now().isBefore(plan.expires)){
@@ -3197,6 +3253,7 @@ class MainActivity : ComponentActivity() {
 
     // Ends the session. The saved connection and its trial receipt go only when they are forgotten.
     private fun clear(forgetConnection: Boolean) {
+        foregroundRead.cancel()
         setup.exit()
         invalidateDiagnostic()
         strictOperation = null

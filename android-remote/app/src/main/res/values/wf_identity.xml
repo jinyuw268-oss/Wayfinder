@@ -1,21 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="wf_phone_scope">可读范围</string>
+    <string name="wf_phone_scope">本机可读范围</string>
     <string name="wf_phone_separator">、</string>
-    <string name="wf_phone_missing">服务未提供可管理的手机，请先核对本机授权。</string>
+    <string name="wf_phone_missing">未收到已绑定的手机列表，请稍后刷新。</string>
+    <string name="wf_phone_legacy_name" translatable="false">管理手机</string>
     <string name="wf_phone_self">第 %1$s 台 · 本机 · %2$s</string>
     <string name="wf_phone_other">第 %1$s 台 · %2$s</string>
-    <string name="wf_phone_fingerprint">管理手机完整公钥指纹（SHA-256）</string>
-    <string name="wf_phone_revoke_self">撤销本机管理授权</string>
+    <string name="wf_phone_fingerprint">手机完整公钥指纹（SHA-256）</string>
+    <string name="wf_phone_revoke_self">撤销本机授权</string>
     <string name="wf_phone_lost">挂失该手机</string>
     <string name="wf_phone_read_only">当前授权不能撤销这台手机。</string>
-    <string name="wf_phone_incomplete">完整身份待核对。请同步首页并核实手机授权。</string>
+    <string name="wf_phone_incomplete">未收到这台手机的完整指纹，暂不能撤销授权。请稍后刷新。</string>
     <string name="wf_phone_old_help">仅已在本地获准的旧手机可批准换机。先核对两端的完整指纹和本次申请。</string>
     <string name="wf_phone_approve">以旧手机批准换机</string>
     <string name="wf_phone_target">将撤销授权的手机</string>
-    <string name="wf_phone_self_impact">请确认这是你手中的手机。撤销成功后，本机会失去远程管理权限并退出会话。</string>
+    <string name="wf_phone_self_impact">请确认这是你手中的手机。撤销成功后，本机会退出会话，无法再访问这台旁路由。</string>
     <string name="wf_phone_lost_impact">请和留存的完整指纹逐位核对，避免误撤同名手机。成功后，这台手机的授权和当前会话都会失效。</string>
-    <string name="wf_phone_impact">恢复管理需要重新配对。删除本地连接不能撤销服务端权限。若未收到回执，请先核实授权状态，避免重复操作。</string>
+    <string name="wf_phone_impact">恢复访问需要重新绑定。删除本地连接不能撤销服务端权限。若未收到回执，请先核实授权状态，避免重复操作。</string>
     <string name="wf_phone_confirm">确认撤销 %1$s 并验证身份</string>
     <string name="wf_private_upper">大写字母 %1$s</string>
     <string name="wf_private_lower">小写字母 %1$s</string>

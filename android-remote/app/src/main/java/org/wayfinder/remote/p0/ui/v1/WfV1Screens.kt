@@ -196,6 +196,14 @@ private fun WfAccessOnly(
     }
     WfFullColumn {
         WfHero(R.string.wf_v1_brand, R.string.wf_v1_manage, compass = true)
+        if (busy && access == WfV1Access.NEEDS_DEVICE_CHECK) {
+            WfContentCard {
+                WfSectionTitle(R.string.wf_v1_connecting)
+                Text(stringResource(R.string.wf_v1_device_check_explain))
+                WfV1WaitNotice(true, title.toLong(), stringResource(R.string.wf_v1_connecting))
+            }
+            return@WfFullColumn
+        }
         if (restriction != null) {
             WfV1AccessRestriction(restriction, busy) { intent ->
                 when (intent) {
@@ -224,7 +232,8 @@ private fun WfAccessOnly(
                 WfV1Access.PENDING_APPROVAL)) {
             val action = when (access) {
                 WfV1Access.LOCKED -> R.string.wf_v1_unlock
-                WfV1Access.NEEDS_DEVICE_CHECK, WfV1Access.PENDING_APPROVAL -> R.string.wf_v1_retry_device_check
+                WfV1Access.NEEDS_DEVICE_CHECK -> R.string.wf_v1_retry_device_check
+                WfV1Access.PENDING_APPROVAL -> R.string.wf_v1_check_approval
                 else -> R.string.wf_v1_browser
             }
             WfButton(action, retrySignIn, enabled = !busy)
@@ -291,6 +300,9 @@ private fun WfAuthorized(
     val row = catalog.find(page, destination.objectId)
     val rows = catalog.visible(page, nav.current)
     val summary = catalog.overview
+    val phoneList = rememberWfPhoneListRead(nav.generation, destination.panel == WfPanel.PHONES,
+        !disconnected && P2Capability.OVERVIEW in available && summary?.productGrants?.snapshotDetails != false,
+        busy || watching) { readTyped(P2Capability.OVERVIEW, "catalog") }
     val health = catalog.health
     val latest = wfV1LastSync(snapshots.values, now)
     val healthState = wfHealthUiState(overview.connection, interruption, summary, health, catalog.strict, latest, now)
@@ -406,8 +418,7 @@ private fun WfAuthorized(
                 val policy = wfV1PolicySnapshot(snapshots[P2Capability.POLICY], live, offered, now)
                 WfPolicySummary(policy, offered, !busy && live) { readTyped(P2Capability.POLICY, "catalog") }
             }
-            WfPanel.PHONES -> WfAccountSection(summary, !disconnected && P2Capability.OVERVIEW in available,
-                busy || watching, { readTyped(P2Capability.OVERVIEW, "catalog") }, phoneActions)
+            WfPanel.PHONES -> WfAccountSection(summary.takeIf { live }, phoneList, phoneActions)
             WfPanel.HISTORY -> WfContentCard { history() }
             WfPanel.RECORD -> destination.revision?.let { WfOperationRecord(summary, it, ::back) }
             WfPanel.ABOUT -> WfContentCard { WfAbout(available, summary, !live, notices, openNotice) }

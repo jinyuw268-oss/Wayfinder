@@ -39,12 +39,12 @@
     <string name="wf_v1f_frozen">远程授权已冻结</string>
     <string name="wf_v1f_frozen_help">冻结时不显示家庭数据。可在家扫描寻路面板的二维码，验证旁路由后按提示恢复。不能通过外网解冻。</string>
     <string name="wf_v1f_revoked">本机授权已撤销</string>
-    <string name="wf_v1f_revoked_help">已停止读取。请返回绑定页，按提示解绑本机。回到家后，扫寻路面板上的「绑定管理手机」二维码重新验证。请勿删除其他旁路由的连接。</string>
+    <string name="wf_v1f_revoked_help">这次连接的授权已撤销。请返回绑定页核对已保存的旁路由。请勿删除其他旁路由的连接。</string>
     <string name="wf_v1f_session_expired">身份会话已到期</string>
-    <string name="wf_v1f_session_help">重新登录后仍要重新核对本机授权。</string>
+    <string name="wf_v1f_session_help">登录已过期。重新登录后，寻路会自动检查本机权限。</string>
     <string name="wf_v1f_unverified">本机授权待核实</string>
     <string name="wf_v1f_unverified_help">还没有足够证据确认当前授权；不会沿用旧数据，也不推断已冻结或撤销。</string>
-    <string name="wf_v1f_recheck">重新核对手机授权</string>
+    <string name="wf_v1f_recheck">检查本机权限</string>
     <string name="wf_v1f_approved_exits">已批准的出口</string>
     <string name="wf_v1f_target">目标对象</string>
     <string name="wf_v1f_no_options">服务未提供可核对的获准出口，不允许手动输入。</string>

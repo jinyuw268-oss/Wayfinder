@@ -83,9 +83,9 @@ internal class ProductReadSession {
     }
 
     fun observe(
-        scope: CoroutineScope, renew: () -> Unit, expire: () -> Unit, restore: () -> Unit,
+        scope: CoroutineScope, renew: () -> Unit, expire: () -> Unit,
         replace: (RenewedPages) -> Unit, refresh: (ProductSession, Token) -> Unit, expirePair: () -> Unit,
-        expireLogin: (ProductSession) -> Unit,
+        expireLogin: (ProductSession) -> Unit, restored: (ProductSession) -> Unit,
         clearInvite: (expired: Boolean) -> Unit, publicFingerprint: suspend () -> String?,
         diagnosticBinding: (ProductAuthorityLease, ProductSession) -> ActiveDiagnosticUiBinding?,
     ) {
@@ -103,9 +103,6 @@ internal class ProductReadSession {
                     delay(tick.delayMs)
                 }
             }
-        }
-        scope.launch {
-            snapshotFlow { locked.value }.collectLatest { if (!it) restore() }
         }
         scope.launch {
             snapshotFlow { staged.value?.takeUnless { busy.value } }.collectLatest { batch ->
@@ -147,6 +144,7 @@ internal class ProductReadSession {
         scope.launch {
             ProductRuntime.sessions.collectLatest { session ->
                 if (session == null) return@collectLatest
+                if (session.restoredFor(ProductRuntime.epoch.get())) restored(session)
                 snapshotFlow { session.signInRequired to session.token.takeUnless { locked.value } }.collectLatest rotate@{ (expired, token) ->
                     if (expired) {
                         if (ProductRuntime.session === session) expireLogin(session)

@@ -41,7 +41,7 @@ internal fun ProductInviteControls(
             }
             WfContentCard {
                 WfSectionTitle(R.string.wf_access_replace)
-                WfFieldValue(R.string.wf_access_old_name, wfIsolated(invite.lost.alias))
+                WfFieldValue(R.string.wf_access_old_name, registeredPhoneLabel(invite.lost.id, invite.lost.alias))
                 WfPhoneFingerprint(R.string.wf_access_old_id, invite.lost.id)
                 if (receipt == null) {
                     Text(stringResource(R.string.wf_access_after_loss, wfWholeNumber(10)))

@@ -72,7 +72,7 @@
     <string name="wf_v1_waiting_explain">请在可信本地面板或签发只读邀请的管理手机上核对本机别名、核对码与申请范围。批准前不会显示家庭数据。</string>
     <string name="wf_v1_sign_in">登录管理服务</string>
     <string name="wf_v1_browser">在系统浏览器登录</string>
-    <string name="wf_v1_signin_explain">系统浏览器会验证管理身份。返回寻路后仍需核对本机授权。</string>
+    <string name="wf_v1_signin_explain">请在系统浏览器验证身份。返回寻路后会自动检查本机权限。</string>
     <string name="wf_v1_locked">寻路已锁定</string>
     <string name="wf_v1_locked_explain">重新验证身份后获取最新状态。</string>
     <string name="wf_v1_unlock">重新验证身份</string>
@@ -100,10 +100,12 @@
     <string name="wf_v1_more_devices">所有终端</string>
     <string name="wf_v1_safe_actions">当前仅支持已授权的读取。</string>
     <string name="wf_v1_revision">数据版本 %1$d</string>
-    <string name="wf_v1_account">本机管理权限</string>
+    <string name="wf_v1_account">本机权限</string>
     <string name="wf_v1_scopes">本机只能访问绑定时获准的内容。当前权限以旁路由的授权记录为准。</string>
-    <string name="wf_v1_device_check">核对本机授权</string>
-    <string name="wf_v1_device_check_explain">已完成浏览器登录。仍须向路由器核对本机授权；核对前不显示家庭数据。</string>
-    <string name="wf_v1_retry_device_check">重新核对手机授权</string>
+    <string name="wf_v1_connecting">正在连接旁路由</string>
+    <string name="wf_v1_device_check">暂未确认本机权限</string>
+    <string name="wf_v1_device_check_explain">寻路会向旁路由确认这台手机的权限，再显示最新数据。</string>
+    <string name="wf_v1_retry_device_check">重试连接</string>
+    <string name="wf_v1_check_approval">查看审批结果</string>
     <string name="wf_v1_sign_in_again">重新登录</string>
 </resources>

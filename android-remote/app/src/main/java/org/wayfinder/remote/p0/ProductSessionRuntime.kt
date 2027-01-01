@@ -17,7 +17,7 @@ internal enum class ConnectionAfterRefusal { KEEP_OTHER, WAIT_FOR_USER, REQUIRE_
 
 internal class ProductSession(
     val binding: Binding, token: Token, val metadata: Metadata, val clientId: String, val storage: SavedConnections.Session,
-    private val mayKeepLogin: Boolean,
+    private val mayKeepLogin: Boolean, private val restoredAt: Long? = null,
 ) {
     // A different router owns the local connection until this login has successfully replaced it.
     private val ownsConnection get() = mayKeepLogin || storage.saved
@@ -31,6 +31,9 @@ internal class ProductSession(
     val recoveryPresentationIdentity = Any()
     // Keep only the deadline across a background transition. Replacing the session drops it.
     var awaitingApprovalUntil by mutableStateOf<Instant?>(null)
+
+    /** Only an in-flight vault restore can be picked up by a recreated, still empty Activity. */
+    fun restoredFor(epoch: Long) = restoredAt == epoch && storage.saved && !signInRequired
 
     fun retire(kind: FailureKind): ConnectionAfterRefusal {
         require(kind == FailureKind.REVOKED || kind == FailureKind.FROZEN || kind == FailureKind.ACCESS_REJECTED)
@@ -89,8 +92,6 @@ internal object ProductRuntime {
     val pairing = ProductPairingSession(CoroutineScope(Dispatchers.Main.immediate))
     // A saved connection is reopened by itself at most once per process. Main thread only.
     var reopened = false
-    // The authorized workspace was open when the app left the foreground. Survives a recreated activity.
-    var recheckOnReturn = false
 
     fun installSession(ticket: Long, value: ProductSession?) = synchronized(this) {
         if (epoch.get() == ticket) session = value

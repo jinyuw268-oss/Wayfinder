@@ -7,11 +7,11 @@
     <string name="wf_host_revoke_check">正在核对此次撤权请求…</string>
     <string name="wf_host_revoke_cancelled">系统确认未完成或已过期。没有发送撤销签名。</string>
     <string name="wf_host_revoke_self_done">已撤销本机授权并退出。重新配对前需先解绑本机。</string>
-    <string name="wf_host_repair_revoked">这台手机的旧密钥已撤销。请先解绑本机。回到家后，扫寻路面板上的「绑定管理手机」二维码重新验证。</string>
-    <string name="wf_host_unbind_revoked">解绑会删除本机旧密钥。再次管理时，请在家扫码，在本应用验证旁路由并确认绑定。</string>
+    <string name="wf_host_repair_revoked">这台手机已无法访问旁路由。解绑本机可清除旧密钥。清除后，可在家扫描寻路面板上的「绑定管理手机」二维码重新绑定。</string>
+    <string name="wf_host_unbind_revoked">确认后将删除本机保存的连接和旧密钥。其他手机的授权不受影响。</string>
     <string name="wf_host_check_saved_router">无法确认保存的连接属于刚才的路由器，已保留原连接。请先核对，避免误解绑。</string>
-    <string name="wf_host_revoke_lost_verify">已挂失。正在重新核对管理员权限…</string>
-    <string name="wf_host_revoke_received">已收到撤销回执，请重新核对手机列表。</string>
+    <string name="wf_host_revoke_lost_verify">已挂失，正在更新手机列表…</string>
+    <string name="wf_host_revoke_received">已收到撤销回执。连接后会自动更新手机列表。</string>
     <string name="wf_host_invite_security_required">请启用系统身份验证后再管理邀请。未提交。</string>
     <string name="wf_host_invite_check">正在核对邀请权限…</string>
     <string name="wf_host_invite_check_phone">正在核对新手机…</string>
@@ -25,7 +25,7 @@
     <string name="wf_host_locked">寻路已锁定。使用系统身份验证后才能重新核对授权。</string>
     <string name="wf_host_unlock_unsupported">系统安全认证不可用。寻路仍然锁定。</string>
     <string name="wf_host_unlock_not_verified">本机身份未验证或锁定状态无法写入。寻路仍然锁定。</string>
-    <string name="wf_host_unlock_verify_access">已通过系统身份验证。请重新核对手机授权。</string>
+    <string name="wf_host_unlock_verify_access">已解锁，连接后会自动检查本机权限。</string>
     <string name="wf_host_unlock_launch_failure">无法打开系统身份验证。寻路仍然锁定。</string>
     <string name="wf_host_trial_query_saved">上次出口试用尚未核实 · 查询原回执</string>
     <string name="wf_host_trial_query_again">上次出口试用尚未结束 · 再次查询</string>
@@ -49,7 +49,7 @@
     <string name="wf_host_draft_changed">对象版本或状态已变化，未提交的草稿已放弃。请重新核对。</string>
     <string name="wf_host_paused_check_changed">暂停证据已变化。只能查询原操作或请求回滚。</string>
     <string name="wf_host_choice_changed">对象版本已变化，未提交的出口选择已放弃。请重新读取。</string>
-    <string name="wf_host_verify_authority">正在核对这台手机的管理授权…</string>
+    <string name="wf_host_verify_authority">正在检查本机权限…</string>
     <string name="wf_host_new_phone_checked">已重新读取手机列表并核对新手机。请在新手机上核实实际只读范围。</string>
     <string name="wf_host_new_phone_pending">已收到回执，尚未在手机列表中核实新手机。请重新同步后再检查。</string>
     <string name="wf_host_invite_admin_checked">已核对管理员权限。请在设置中继续签发只读邀请。</string>
@@ -61,7 +61,7 @@
     <string name="wf_host_read_paused">已停止读取。回到前台后可重新验证并读取</string>
     <string name="wf_host_switched_during_operation">网络已变更。只查原操作，不要重发。</string>
     <string name="wf_host_offline">当前网络已断开。已清除旧连接。</string>
-    <string name="wf_host_network_changed">网络已切换。下次读取会重新验证。</string>
+    <string name="wf_host_network_changed">网络已切换，正在恢复连接。</string>
     <string name="wf_host_verify_binding">请核对 HTTPS 域名、颁发者、路由器 ID 和本地指纹</string>
     <string name="wf_host_oauth_check">正在核对 OAuth 配置…</string>
     <string name="wf_host_browser_unavailable">无法打开系统浏览器</string>
@@ -150,7 +150,7 @@
     <string name="wf_host_login_recover">用你的路由器接入信息登录，再进入换机与恢复。仅登录不会恢复权限。</string>
     <string name="wf_host_login_pair">先从路由器的本地管理页取一次性邀请，再扫码、登录和核对配对码。此应用不使用共享后台。</string>
     <string name="wf_host_guide">返回接入指南</string>
-    <string name="wf_host_verify_access">重新核对手机授权</string>
+    <string name="wf_host_verify_access">检查本机权限</string>
     <string name="wf_host_code_hidden">已隐藏核对码。请核对管理员批准状态，无需再次提交一次性邀请。</string>
     <string name="wf_host_issuer">已确认的 OAuth 颁发者</string>
     <string name="wf_host_pin">本地核对的 TLS 证书 SHA-256</string>

@@ -2,6 +2,7 @@ package org.wayfinder.remote.p0
 
 import androidx.compose.runtime.mutableStateOf
 import java.time.Instant
+import org.wayfinder.remote.p0.ui.v1.WfV1Access
 import org.wayfinder.remote.p0.ui.v1.flow.WfPairIntent
 import org.wayfinder.remote.p0.ui.v1.flow.WfPairState
 
@@ -41,6 +42,11 @@ internal class ConnectionRules(
     val canRestore = !signedIn && persisted && !needsUnbind
     val canUnbind = persisted || signedIn || needsUnbind
     val canCheck = signedIn && !authorized && !sessionExpired
+
+    // A refusal for a different router leaves needsUnbind false. Conversely, a failed
+    // local key deletion clears the transient refusal but leaves this flag set.
+    fun showRevokedCleanup(access: WfV1Access, locked: Boolean) =
+        needsUnbind && canUnbind && !locked && access != WfV1Access.LOCKED && access != WfV1Access.FROZEN
 
     fun reason(intent: ConnectionIntent): ConnectionBlock? {
         if (intent == ConnectionIntent.RESTORE)
